@@ -343,6 +343,7 @@ class GameManager {
   /** 换一批鬼：按当日 seed + 轮次抽，所以每天不同、每轮也不同 */
   worldRotate(room, now) {
     const online = [...room.players.values()].filter((p) => p.online);
+    if (online.length < 2) return;   // 一个人没法分鬼和猫
     const round = (room.daily.round || 0) + 1;
     room.daily.round = round;
     room.daily.roundStartedAt = now;
@@ -378,9 +379,15 @@ class GameManager {
     this.worldEnsureDay(room);
     const online = [...room.players.values()].filter((p) => p.online);
     const hasGhost = online.some((p) => p.role === 'it');
-    // 人够 2 个、或者场上没鬼、或者到换鬼时间 → 立刻换一批鬼
-    if (online.length >= 2 && (!hasGhost || now >= room.daily.roundEndsAt)) {
-      this.worldRotate(room, now);
+    const timeUp = now >= room.daily.roundEndsAt;
+    const needGhost = online.length >= 2 && !hasGhost;
+    if (online.length >= 2 && (timeUp || needGhost)) {
+      // 补鬼最多 10 秒一次，避免轮次空转
+      const last = room.daily.lastRotateAt || 0;
+      if (timeUp || now - last > 10000) {
+        room.daily.lastRotateAt = now;
+        this.worldRotate(room, now);
+      }
       return;
     }
     const respawn = (room.config.worldRespawnSec || 45) * 1000;
