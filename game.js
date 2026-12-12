@@ -38,6 +38,20 @@ const FUZZY_METERS = 80; // 模糊模式下坐标偏移幅度
 
 /* ------------------------------------------------------------------ 工具 */
 
+function medianOf(arr) {
+  const a = [...arr].filter((x) => Number.isFinite(x)).sort((x, y) => x - y);
+  if (!a.length) return null;
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+/** 把经纬度偏移换算成米（用于提示"你的系统偏差约多少米"） */
+function offsetMeters(dLat, dLng, atLat) {
+  const mLat = 111320;
+  const mLng = 111320 * Math.cos(((atLat || 0) * Math.PI) / 180);
+  return Math.round(Math.hypot(dLat * mLat, dLng * mLng));
+}
+
 function haversine(a, b) {
   if (!a || !b || a.lat == null || b.lat == null) return Infinity;
   const R = 6371000;
@@ -125,6 +139,8 @@ class Room {
     this.sniffTimer = null;         // 鬼的嗅探定时器
     this.sniff = null;              // 最近一次嗅探结果（只发给鬼）
     this.roundStartedAt = 0;
+    // 多设备定位校准：大家一起站着不动，用最准的那台当基准，把各机的系统偏差扣掉
+    this.calib = { active: false, startedAt: 0, endsAt: 0, samples: new Map(), result: null };
   }
 
   touchEvent(kind, text, extra) {
@@ -153,6 +169,9 @@ class Room {
       hideCooldownUntil: 0, // 屏息冷却结束时间
       joinedAt: Date.now(),
       roundStartedAt: 0,
+      accSamples: [],                 // 最近几次定位精度，用于判断"谁最准"
+      calibOffset: null,              // { lat, lng } 系统偏差（服务端自动扣除）
+      calibAt: 0,
     };
     this.players.set(id, p);
     this.touchEvent('join', `${p.name} 加入了房间`);
@@ -494,9 +513,30 @@ class GameManager {
     const lng = Number(pos.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
     if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
-    p.lat = +lat.toFixed(6);
-    p.lng = +lng.toFixed(6);
+    // 校准过就把这台设备的系统偏差扣掉（offset = 本机读数 - 全队中位读数）
+    let clat = lat;
+    let clng = lng;
+    if (p.calibOffset) {
+      clat -= p.calibOffset.lat;
+      clng -= p.calibOffset.lng;
+    }
+    p.lat = +clat.toFixed(6);
+    p.lng = +clng.toFixed(6);
     p.acc = Number.isFinite(Number(pos.acc)) ? Math.round(Number(pos.acc)) : null;
+
+    // 记录最近 8 次精度，取中位数判断定位质量排名
+    if (p.acc != null) {
+      p.accSamples.push(p.acc);
+      if (p.accSamples.length > 8) p.accSamples.shift();
+    }
+
+    // 校准窗口内收集样本（精度太差的不参与，免得污染基准）
+    if (room.calib && room.calib.active && p.acc != null && p.acc <= 30) {
+      const arr = room.calib.samples.get(playerId) || [];
+      arr.push({ lat: p.lat, lng: p.lng, acc: p.acc, t: Date.now() });
+      if (arr.length > 400) arr.shift();
+      room.calib.samples.set(playerId, arr);
+    }
     if (Number.isFinite(Number(pos.heading))) p.heading = Math.round(Number(pos.heading));
     p.lastSeen = Date.now();
     p.online = true;
@@ -612,10 +652,85 @@ class GameManager {
     return { ok: true, accepted: true, distance: +(d.toFixed(1)) };
   }
 
+  /* ---- 多设备定位校准 ---- */
+
+  /** 房主发起：所有人走到一起站 12 秒，用中位读数对齐各机偏差 */
+  startCalib(room, byId, seconds) {
+    if (room.hostId !== byId) return { error: '只有房主可以发起定位校准' };
+    if (room.phase === 'ended') return { error: '本局已经结束了' };
+    const sec = Math.min(30, Math.max(6, Math.round(Number(seconds) || 12)));
+    room.calib = {
+      active: true,
+      startedAt: Date.now(),
+      endsAt: Date.now() + sec * 1000,
+      samples: new Map(),
+      result: null,
+    };
+    room.touchEvent('calib', `开始定位校准：所有人走到一起站好别动，${sec} 秒`);
+    this.broadcast(room);
+    return { ok: true, endsAt: room.calib.endsAt, seconds: sec };
+  }
+
+  finishCalib(room) {
+    const c = room.calib;
+    if (!c || !c.active) return;
+    c.active = false;
+
+    const per = new Map();
+    for (const [pid, arr] of c.samples) {
+      const p = room.players.get(pid);
+      if (!p || !arr.length) continue;
+      per.set(pid, {
+        lat: medianOf(arr.map((x) => x.lat)),
+        lng: medianOf(arr.map((x) => x.lng)),
+        acc: Math.round(medianOf(arr.map((x) => x.acc)) || 99),
+        n: arr.length,
+      });
+    }
+
+    if (per.size < 2) {
+      c.result = { ok: false, at: Date.now(), reason: '参与校准的设备不足 2 台', applied: [] };
+      room.touchEvent('calibfail', '校准失败：至少需要 2 台手机同时在校准');
+      this.broadcast(room);
+      return;
+    }
+
+    const cLat = medianOf([...per.values()].map((v) => v.lat));
+    const cLng = medianOf([...per.values()].map((v) => v.lng));
+    const applied = [];
+    for (const [pid, v] of per) {
+      const p = room.players.get(pid);
+      const meters = haversine({ lat: cLat, lng: cLng }, { lat: v.lat, lng: v.lng });
+      if (meters > 40) {
+        applied.push({ pid, name: p.name, skipped: true, meters: Math.round(meters) });
+        continue;
+      }
+      p.calibOffset = { lat: v.lat - cLat, lng: v.lng - cLng };
+      p.calibAt = Date.now();
+      applied.push({ pid, name: p.name, meters: +meters.toFixed(1), acc: v.acc, n: v.n });
+    }
+
+    const okCount = applied.filter((a) => !a.skipped).length;
+    c.result = { ok: true, at: Date.now(), applied, anchor: this.bestDevice(room) };
+    room.touchEvent('calibok', `定位校准完成：${okCount} 台设备已对齐（基准取自最准的那台）`);
+    this.broadcast(room);
+  }
+
+  /** 当前精度最好的那台设备（排名 1） */
+  bestDevice(room) {
+    const list = [...room.players.values()]
+      .filter((p) => p.acc != null)
+      .map((p) => ({ name: p.name, acc: p.acc }));
+    if (!list.length) return null;
+    list.sort((a, b) => a.acc - b.acc);
+    return list[0];
+  }
+
   /** 清理超时未确认的抓捕请求（由 server.js 每秒调用） */
   sweepPending() {
     const now = Date.now();
     for (const room of this.rooms.values()) {
+      if (room.calib && room.calib.active && now > room.calib.endsAt) this.finishCalib(room);
       if (room.pendingCatch && now > room.pendingCatch.expiresAt) {
         room.pendingCatch = null;
         room.touchEvent('catchreject', '抓捕确认超时，自动失效');
@@ -785,11 +900,29 @@ class GameManager {
         tasksDone: p.tasksDone,
         isHost: p.id === room.hostId,
         isSelf,
+        accMedian: p.accSamples.length ? Math.round(medianOf(p.accSamples)) : p.acc,
+        qualityRank: 0,
+        calibrated: !!p.calibAt,
+        calibMeters: p.calibOffset ? offsetMeters(p.calibOffset.lat, p.calibOffset.lng, p.lat) : null,
         ghosted: hidden, // 客户端据此显示"信号丢失"
       };
     });
 
+    // 定位质量排名：精度中位数越小越靠前，第 1 名就是"基准设备"
+    players
+      .filter((p) => p.accMedian != null && p.lat != null)
+      .sort((a, b) => a.accMedian - b.accMedian)
+      .forEach((p, i) => { p.qualityRank = i + 1; });
+
     return {
+      calib: {
+        active: !!(room.calib && room.calib.active),
+        endsAt: room.calib ? room.calib.endsAt : 0,
+        result: room.calib ? room.calib.result : null,
+        myOffset: viewer && viewer.calibOffset
+          ? Math.round(Math.hypot(viewer.calibOffset.lat * 111320, viewer.calibOffset.lng * 111320 * Math.cos((viewer.lat || 0) * Math.PI / 180)))
+          : null,
+      },
       code: room.code,
       phase: room.phase,
       phaseEndsAt: room.phaseEndsAt,
