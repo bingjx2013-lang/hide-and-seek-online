@@ -483,6 +483,7 @@ class GameManager {
         room.daily.board.set(p.id, { id: p.id, name: p.name, score: p.dailyScore });
       }
       room.touchEvent('quest', `${p.name} 完成了今日任务「${q.label}」，+${q.reward} 分`);
+      this.broadcast(room);
     }
   }
 
@@ -536,6 +537,7 @@ class GameManager {
       });
     }
     room.touchEvent('supply', '空投落下：隐身斗篷 / 护盾 / 赏金补给，走到 40 米内可以领');
+    this.broadcast(room);
   }
 
   /** 每秒扩展心跳：空投、任务进度、逃生奖励、天象到期 */
@@ -544,6 +546,7 @@ class GameManager {
     if (room.event && now >= room.event.endsAt) {
       room.touchEvent('worldevent', `${room.event.name} 结束了`);
       room.event = null;
+      this.broadcast(room);
     }
     for (const p of room.players.values()) {
       if (!p.online) continue;
@@ -566,6 +569,7 @@ class GameManager {
         p.dailyScore = (p.dailyScore || 0) + 10;
         if (room.daily.board) room.daily.board.set(p.id, { id: p.id, name: p.name, score: p.dailyScore });
         room.touchEvent('survive', `${p.name} 又躲过 90 秒，+10 分`);
+        this.broadcast(room);
       }
     }
   }
