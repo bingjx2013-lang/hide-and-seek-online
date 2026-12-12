@@ -266,6 +266,7 @@ class GameManager {
       const key = `${base}_${i}`;
       const r = this.rooms.get(key);
       if (!r) return this.newWorldRoom(key);
+      if (r.mode !== 'world') return this.newWorldRoom(key + 'x');
       const online = [...r.players.values()].filter((p) => p.online).length;
       if (online < cap) return r;
     }
@@ -426,6 +427,26 @@ class GameManager {
 
 
   /* ================= 世界大厅扩展玩法 ================= */
+
+  /** 诊断：世界街区数量与异常，方便远程排查 */
+  worldDiag() {
+    const rooms = [];
+    for (const r of this.rooms.values()) {
+      if (r.mode !== 'world') continue;
+      const online = [...r.players.values()].filter((p) => p.online).length;
+      const withPos = [...r.players.values()].filter((p) => p.online && p.lat != null).length;
+      rooms.push({
+        code: r.code,
+        online,
+        withPos,
+        supplies: (r.supplies || []).length,
+        nextSupplyIn: r.daily ? Math.max(0, (r.daily.supplyAt || 0) - Date.now()) : null,
+        round: r.daily ? r.daily.round : null,
+        event: r.event ? r.event.name : null,
+      });
+    }
+    return { rooms: rooms.slice(0, 40), errCount: this.errCount || 0, lastErr: this.lastErr || null };
+  }
 
   /** 所有街区的在线总人数（"世界人数"用） */
   worldOnlineAll() {
@@ -1254,7 +1275,13 @@ class GameManager {
   sweepPending() {
     const now = Date.now();
     for (const room of this.rooms.values()) {
-      this.worldTick(room);
+      try {
+        this.worldTick(room);
+      } catch (e) {
+        // 一个街区出错不能连带把后面的街区都停摆
+        this.lastErr = { code: room.code, msg: e.message, at: now };
+        this.errCount = (this.errCount || 0) + 1;
+      }
       // 超过 2 分钟没上报过位置的人从房间清掉（世界大厅会长期挂着）
       for (const p of [...room.players.values()]) {
         if (!p.online && p.lastSeen && now - p.lastSeen > 120000) room.players.delete(p.id);

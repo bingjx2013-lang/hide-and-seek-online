@@ -148,6 +148,12 @@ function handler(req, res) {
     return;
   }
 
+  if (pathname === '/api/worlddiag') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(game.worldDiag()));
+    return;
+  }
+
   if (pathname === '/api/version') {
     let apk = null;
     try {
