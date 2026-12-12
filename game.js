@@ -1,0 +1,830 @@
+'use strict';
+/**
+ * 躲猫猫 · 游戏核心逻辑（服务器权威）
+ * ------------------------------------------------------------
+ * 设计原则：
+ * 1. 所有判定（抓捕、打卡、阶段切换、计分）都在服务器完成，客户端只做展示。
+ * 2. 位置可见性由服务器按「视角」逐人裁剪：鬼看不到猫的真实坐标（可配雷达强度）。
+ * 3. 房间状态全量广播，人数少（<=12），简单可靠不会丢状态。
+ */
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { classify, makeTask } = require('./geo');
+
+const DATA_DIR = path.join(__dirname, 'data');
+const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
+const HISTORY_MAX = 50;
+
+const DEFAULT_CONFIG = {
+  hideSeconds: 90,     // 躲藏准备时间（鬼闭眼原地不动）
+  seekSeconds: 600,    // 搜寻时间
+  catchRadius: 8,      // 抓捕判定半径（米）——必须贴得很近
+  catchGrace: 1.6,     // 对方确认瞬间允许的距离放宽倍数（防止确认时跑开）
+  minAccuracy: 20,     // 双方定位精度必须优于这个值（米），否则不允许抓捕
+  confirmWindowMs: 10000, // 被抓方确认窗口（毫秒）
+  taskRadius: 40,      // 任务点打卡半径（米）
+  taskCount: 3,        // 初始任务点数量
+  extraTaskEvery: 90,  // 搜寻阶段每隔多少秒补 1 个新任务点（0 = 不补），最多补 3 个
+  sniffEvery: 60,      // 鬼的「嗅探」周期（秒）：定期给出最近一只猫的方位和模糊距离（0 = 关闭）
+  radar: 'fuzzy',      // 鬼的雷达强度：exact 精确 / fuzzy 模糊 / off 关闭
+  areaRadius: 1200,    // 活动半径（米），0 表示不限
+  allowGhostMove: false, // 躲藏阶段鬼是否允许移动（默认不允许）
+};
+
+const RADAR_REFRESH_MS = { exact: 3000, fuzzy: 12000, off: 60000 };
+const FUZZY_METERS = 80; // 模糊模式下坐标偏移幅度
+
+/* ------------------------------------------------------------------ 工具 */
+
+function haversine(a, b) {
+  if (!a || !b || a.lat == null || b.lat == null) return Infinity;
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const s =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+
+// 以中心点向外随机取一个点（米 → 经纬度近似换算）
+/** 从 a 看 b 的八方位中文名 */
+function bearingName(a, b) {
+  const toRad = Math.PI / 180;
+  const f1 = a.lat * toRad, f2 = b.lat * toRad;
+  const dl = (b.lng - a.lng) * toRad;
+  const y = Math.sin(dl) * Math.cos(f2);
+  const x = Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl);
+  let deg = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  const names = ['正北', '东北', '正东', '东南', '正南', '西南', '正西', '西北'];
+  return names[Math.round(deg / 45) % 8];
+}
+
+function offsetPoint(center, meters, bearing) {
+  const dLat = (meters * Math.cos(bearing)) / 111320;
+  const dLng =
+    (meters * Math.sin(bearing)) / (111320 * Math.cos((center.lat * Math.PI) / 180));
+  return { lat: +(center.lat + dLat).toFixed(6), lng: +(center.lng + dLng).toFixed(6) };
+}
+
+function genCode(existing) {
+  for (let i = 0; i < 200; i++) {
+    const code = String(Math.floor(1000 + Math.random() * 9000));
+    if (!existing.has(code)) return code;
+  }
+  return String(Date.now()).slice(-5);
+}
+
+function uid() {
+  return crypto.randomBytes(6).toString('hex');
+}
+
+function clampConfig(partial, base) {
+  const out = { ...base };
+  if (!partial) return out;
+  const num = (v, min, max, dflt) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return dflt;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  };
+  if (partial.hideSeconds != null) out.hideSeconds = num(partial.hideSeconds, 15, 600, base.hideSeconds);
+  if (partial.seekSeconds != null) out.seekSeconds = num(partial.seekSeconds, 60, 3600, base.seekSeconds);
+  if (partial.catchRadius != null) out.catchRadius = num(partial.catchRadius, 3, 30, base.catchRadius);
+  if (partial.taskCount != null) out.taskCount = num(partial.taskCount, 0, 8, base.taskCount);
+  if (partial.extraTaskEvery != null) out.extraTaskEvery = num(partial.extraTaskEvery, 0, 600, base.extraTaskEvery);
+  if (partial.sniffEvery != null) out.sniffEvery = num(partial.sniffEvery, 0, 300, base.sniffEvery);
+  if (partial.areaRadius != null) out.areaRadius = num(partial.areaRadius, 0, 20000, base.areaRadius);
+  if (partial.radar && ['exact', 'fuzzy', 'off'].includes(partial.radar)) out.radar = partial.radar;
+  if (typeof partial.allowGhostMove === 'boolean') out.allowGhostMove = partial.allowGhostMove;
+  return out;
+}
+
+/* --------------------------------------------------------------- 房间对象 */
+
+class Room {
+  constructor(code, hostId) {
+    this.code = code;
+    this.hostId = hostId;
+    this.createdAt = Date.now();
+    this.phase = 'lobby';           // lobby | hiding | seeking | ended
+    this.phaseEndsAt = 0;
+    this.timer = null;
+    this.taskTimer = null;
+    this.config = { ...DEFAULT_CONFIG };
+    this.players = new Map();       // id -> player
+    this.taskPoints = [];           // { id, lat, lng, doneBy: [playerId] }
+    this.events = [];               // 最近事件，用于客户端 toast
+    this.seed = null;               // 起始中心点
+    this.radarCache = new Map();    // 模糊雷达的缓存坐标（避免每次抖动）
+    this.radarAt = 0;
+    this.result = null;
+    this.pendingCatch = null;       // 等待被抓方确认的抓捕请求
+    this.sniffTimer = null;         // 鬼的嗅探定时器
+    this.sniff = null;              // 最近一次嗅探结果（只发给鬼）
+    this.roundStartedAt = 0;
+  }
+
+  touchEvent(kind, text, extra) {
+    this.events.push({ kind, text, at: Date.now(), ...(extra || {}) });
+    if (this.events.length > 40) this.events.shift();
+  }
+
+  addPlayer(id, name) {
+    const p = {
+      id,
+      name: (name || '玩家').slice(0, 12),
+      role: 'hider',
+      lat: null,
+      lng: null,
+      acc: null,
+      heading: null,
+      battery: null,
+      lastSeen: 0,
+      online: true,
+      caught: false,
+      caughtAt: 0,
+      score: 0,
+      survivedMs: 0,
+      tasksDone: 0,
+      hiddenUntil: 0,       // 屏息结束时间
+      hideCooldownUntil: 0, // 屏息冷却结束时间
+      joinedAt: Date.now(),
+      roundStartedAt: 0,
+    };
+    this.players.set(id, p);
+    this.touchEvent('join', `${p.name} 加入了房间`);
+    return p;
+  }
+
+  aliveHiders() {
+    return [...this.players.values()].filter((p) => p.role === 'hider' && !p.caught);
+  }
+
+  ghost() {
+    return [...this.players.values()].find((p) => p.role === 'it') || null;
+  }
+}
+
+/* --------------------------------------------------------------- 游戏管理 */
+
+class GameManager {
+  constructor(broadcast) {
+    this.rooms = new Map();
+    this.broadcast = broadcast; // (room, extra) => void
+    this.history = this.loadHistory();
+  }
+
+  loadHistory() {
+    try {
+      const raw = fs.readFileSync(HISTORY_FILE, 'utf8');
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  }
+
+  saveHistory() {
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(HISTORY_FILE, JSON.stringify(this.history.slice(0, HISTORY_MAX), null, 2));
+    } catch (e) {
+      console.warn('[history] 保存失败', e.message);
+    }
+  }
+
+  createRoom(hostId, name) {
+    const code = genCode(this.rooms);
+    const room = new Room(code, hostId);
+    if (name) room.addPlayer(hostId, name);
+    this.rooms.set(code, room);
+    return room;
+  }
+
+  getRoom(code) {
+    return this.rooms.get(String(code || '').trim()) || null;
+  }
+
+  /* ---- 阶段控制 ---- */
+
+  startGame(room, configPatch, ghostId) {
+    if (room.phase === 'hiding' || room.phase === 'seeking') {
+      return { error: '游戏已经开始了' };
+    }
+    // 先把已掉线的人清出房间，避免抽到"鬼"却不在场
+    for (const p of [...room.players.values()]) {
+      if (!p.online) room.players.delete(p.id);
+    }
+    const players = [...room.players.values()];
+    if (players.length < 2) return { error: '至少需要 2 名在线玩家才能开始' };
+
+    room.config = clampConfig(configPatch, DEFAULT_CONFIG);
+    room.result = null;
+    room.events = [];
+    room.radarCache.clear();
+    room.pendingCatch = null;
+    room.roundStartedAt = Date.now();
+
+    // 以房主（或第一位有坐标的人）为圆心
+    const anchor = players.find((p) => p.id === room.hostId && p.lat != null) ||
+      players.find((p) => p.lat != null) || null;
+    room.seed = anchor ? { lat: anchor.lat, lng: anchor.lng } : { lat: 39.9042, lng: 116.4074 };
+
+    // 抽签：指定 or 随机
+    let it;
+    if (ghostId && room.players.has(ghostId)) {
+      it = room.players.get(ghostId);
+    } else {
+      it = players[Math.floor(Math.random() * players.length)];
+    }
+    for (const p of players) {
+      p.role = 'hider';
+      p.caught = false;
+      p.caughtAt = 0;
+      p.score = 0;
+      p.survivedMs = 0;
+      p.tasksDone = 0;
+      p.hiddenUntil = 0;
+      p.hideCooldownUntil = 0;
+      p.roundStartedAt = room.roundStartedAt;
+    }
+    it.role = 'it';
+
+    // 生成任务点（只有猫能打卡得分）
+    room.taskPoints = [];
+    for (let i = 0; i < room.config.taskCount; i++) {
+      const bearing = Math.random() * Math.PI * 2;
+      const dist = 180 + Math.random() * 320;
+      const pt = offsetPoint(room.seed, dist, bearing);
+      room.taskPoints.push({ id: `T${i + 1}`, lat: pt.lat, lng: pt.lng, doneBy: [] });
+    }
+
+    room.phase = 'hiding';
+    room.phaseEndsAt = Date.now() + room.config.hideSeconds * 1000;
+    room.touchEvent('phase', `游戏开始！${it.name} 是「鬼」，全体闭眼，${room.config.hideSeconds} 秒后开始搜寻`);
+    this.schedulePhase(room);
+    this.broadcast(room);
+    this.refineTasks(room);   // 异步按实地情况校正点位（水面等不合理位置会被重新挑）
+    return { ok: true, ghostId: it.id };
+  }
+
+  /**
+   * 按实地情况校正任务点：如果落在水面（或其它明显不合理的位置），重新挑一个。
+   * 不阻塞开局，几秒内完成并广播更新。
+   */
+  /** 房主一键重排全部任务点（避开水面等不合理位置） */
+  reTask(room) {
+    if (room.phase === 'lobby') return { error: '还没开局，先开始游戏' };
+    for (const t of room.taskPoints) {
+      const bearing = Math.random() * Math.PI * 2;
+      const dist = 150 + Math.random() * 280;
+      const p = offsetPoint(room.seed, dist, bearing);
+      t.lat = p.lat;
+      t.lng = p.lng;
+      t.verified = false;
+      t.title = null;
+      t.label = null;
+      t.kind = null;
+      t.moved = false;
+    }
+    room.touchEvent('tasknew', '房主重排了任务点，位置和任务都换了一批');
+    this.broadcast(room);
+    this.refineTasks(room);
+    return { ok: true };
+  }
+
+  async refineTasks(room) {
+    try {
+      for (const t of room.taskPoints) {
+        if (t.verified) continue;
+        await this.refineOne(room, t);
+      }
+      if (room.phase !== 'lobby') {
+        room.touchEvent('taskrefine', '任务点已按实地情况重新挑选（水面、马路边会被排除）');
+        this.broadcast(room);
+      }
+    } catch (e) {
+      console.log('[task] 校正失败：', e.message);
+    }
+  }
+
+  /** 单个任务点：水面则换点，并生成对应的拍照任务文案 */
+  async refineOne(room, t) {
+    let spot = { lat: t.lat, lng: t.lng };
+    let info = { kind: 'unknown' };
+    try { info = await classify(spot.lat, spot.lng); } catch (e) { /* 用未校验的候选点 */ }
+
+    let tries = 0;
+    while (info.kind === 'water' && tries < 7) {
+      tries++;
+      const bearing = Math.random() * Math.PI * 2;
+      const dist = 150 + Math.random() * 280;
+      const candidate = offsetPoint(room.seed, dist, bearing);
+      spot = candidate;
+      try { info = await classify(candidate.lat, candidate.lng); } catch (e) { break; }
+    }
+
+    const task = makeTask(info.kind);
+    t.lat = spot.lat;
+    t.lng = spot.lng;
+    t.kind = info.kind;
+    t.label = task.label;
+    t.title = task.title;
+    t.verified = true;
+    t.moved = tries > 0;
+    return t;
+  }
+
+  schedulePhase(room) {
+    if (room.timer) clearTimeout(room.timer);
+    const delay = Math.max(0, room.phaseEndsAt - Date.now());
+    room.timer = setTimeout(() => this.onPhaseTimeout(room), delay + 30);
+  }
+
+  onPhaseTimeout(room) {
+    const now = Date.now();
+    console.log(`[phase] 房间 ${room.code} 定时器触发，当前阶段 ${room.phase}`);
+    if (room.phase === 'hiding') {
+      room.phase = 'seeking';
+      room.phaseEndsAt = now + room.config.seekSeconds * 1000;
+      room.radarCache.clear();
+      room.touchEvent('phase', '搜寻开始！鬼出发了，猫快躲好');
+      this.schedulePhase(room);
+      this.scheduleExtraTask(room);
+      this.scheduleSniff(room);
+      this.broadcast(room);
+    } else if (room.phase === 'seeking') {
+      this.endGame(room, 'timeup');
+    }
+  }
+
+  /** 搜寻阶段每 90 秒补一个任务点，制造中途的新目标 */
+  scheduleExtraTask(room) {
+    if (room.taskTimer) clearTimeout(room.taskTimer);
+    const every = room.config.extraTaskEvery;
+    if (!every || every < 20) return;
+    room.taskTimer = setTimeout(() => {
+      room.taskTimer = null;
+      if (room.phase !== 'seeking') return;
+      const cap = room.config.taskCount + 3;
+      if (room.taskPoints.length >= cap) return;
+
+      const bearing = Math.random() * Math.PI * 2;
+      const dist = 200 + Math.random() * 400;
+      const pt = offsetPoint(room.seed, dist, bearing);
+      const id = 'T' + (room.taskPoints.length + 1);
+      const fresh = { id, lat: pt.lat, lng: pt.lng, doneBy: [], verified: false };
+      room.taskPoints.push(fresh);
+      room.touchEvent('tasknew', `新任务点 ${id} 已发布（+50 分），快去看看`, { pointId: id });
+      this.broadcast(room);
+      this.refineOne(room, fresh).then((t) => {
+        if (room.phase === 'seeking' && t && t.title) this.broadcast(room);
+      }).catch(() => {});
+      this.scheduleExtraTask(room);
+    }, every * 1000);
+  }
+
+  /** 鬼的嗅探：每 sniffEvery 秒告诉鬼最近一只猫的大致方位与模糊距离（不暴露精确坐标） */
+  scheduleSniff(room) {
+    if (room.sniffTimer) clearTimeout(room.sniffTimer);
+    const every = room.config.sniffEvery;
+    if (!every || every < 20) return;
+    room.sniffTimer = setTimeout(() => {
+      room.sniffTimer = null;
+      if (room.phase !== 'seeking') return;
+      const ghost = room.ghost();
+      if (!ghost) return;
+      const now = Date.now();
+      let best = null;
+      for (const p of room.players.values()) {
+        if (p.role !== 'hider' || p.caught) continue;
+        if (p.lat == null || !p.online) continue;
+        if (p.hiddenUntil && p.hiddenUntil > now) continue; // 屏息中的猫闻不到
+        const d = haversine(ghost, p);
+        if (!best || d < best.d) best = { p, d };
+      }
+      if (best) {
+        const dir = bearingName(ghost, best.p);
+        const bucket = Math.max(50, Math.round(best.d / 50) * 50);
+        room.sniff = { dir, distance: bucket, targetId: best.p.id, at: now };
+      } else {
+        room.sniff = { dir: null, distance: null, at: now };
+      }
+      this.broadcast(room);
+      this.scheduleSniff(room);
+    }, every * 1000);
+  }
+
+  endGame(room, reason) {
+    console.log(`[phase] 房间 ${room.code} 结算，原因 ${reason}`);
+    if (!room.ghost() && reason !== 'timeup') reason = 'ghostgone';
+    if (room.timer) {
+      clearTimeout(room.timer);
+      room.timer = null;
+    }
+    if (room.taskTimer) {
+      clearTimeout(room.taskTimer);
+      room.taskTimer = null;
+    }
+    if (room.sniffTimer) {
+      clearTimeout(room.sniffTimer);
+      room.sniffTimer = null;
+    }
+    // 存活到底的猫：+30，另外按坚持时长每满 10 秒再 +1（最多 +60）
+    const roundMs = room.roundStartedAt ? Date.now() - room.roundStartedAt : 0;
+    for (const p of room.players.values()) {
+      if (p.role === 'hider' && !p.caught) {
+        p.survivedMs = roundMs;
+        p.score += 30 + Math.min(60, Math.floor(roundMs / 10000));
+      }
+    }
+    room.pendingCatch = null;
+    room.phase = 'ended';
+    room.phaseEndsAt = 0;
+
+    const rankings = [...room.players.values()]
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        role: p.role,
+        score: p.score,
+        caught: p.caught,
+        tasksDone: p.tasksDone,
+      }))
+      .sort((a, b) => b.score - a.score);
+
+    room.result = {
+      reason,
+      endedAt: Date.now(),
+      config: room.config,
+      rankings,
+      ghost: rankings.find((r) => r.role === 'it') || null,
+      caughtCount: rankings.filter((r) => r.role === 'hider' && r.caught).length,
+      hiderCount: rankings.filter((r) => r.role === 'hider').length,
+    };
+
+    this.history.unshift({
+      code: room.code,
+      endedAt: room.result.endedAt,
+      reason,
+      config: room.config,
+      rankings,
+    });
+    this.history = this.history.slice(0, HISTORY_MAX);
+    this.saveHistory();
+
+    const words = {
+      timeup: '时间到，本局结束',
+      allcaught: '所有猫都被抓住了，本局结束',
+      ghostgone: '鬼离开了房间，本局提前结束',
+    };
+    room.touchEvent('phase', words[reason] || '本局结束');
+    this.broadcast(room);
+  }
+
+  /* ---- 玩家动作 ---- */
+
+  updatePosition(room, playerId, pos) {
+    const p = room.players.get(playerId);
+    if (!p) return;
+    const lat = Number(pos.lat);
+    const lng = Number(pos.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
+    p.lat = +lat.toFixed(6);
+    p.lng = +lng.toFixed(6);
+    p.acc = Number.isFinite(Number(pos.acc)) ? Math.round(Number(pos.acc)) : null;
+    if (Number.isFinite(Number(pos.heading))) p.heading = Math.round(Number(pos.heading));
+    p.lastSeen = Date.now();
+    p.online = true;
+  }
+
+  /**
+   * 抓捕第一步：鬼发起。要求「贴得非常近 + 双方定位精度足够」，
+   * 然后生成一条待确认请求，必须由被抓的猫点了「确认」才算成立。
+   */
+  requestCatch(room, byId, targetId) {
+    if (room.phase !== 'seeking') return { error: '现在不能抓捕（还没进入搜寻阶段）' };
+    const by = room.players.get(byId);
+    const target = room.players.get(targetId);
+    if (!by || !target) return { error: '玩家不存在' };
+    if (by.role !== 'it') return { error: '只有「鬼」可以抓捕' };
+    if (target.role !== 'hider' || target.caught) return { error: '这只猫已经被抓住了' };
+    if (by.lat == null || target.lat == null) return { error: '位置信息不足，无法判定' };
+
+    const now = Date.now();
+    if (room.pendingCatch && room.pendingCatch.expiresAt > now) {
+      return { error: '上一次抓捕还在等对方确认' };
+    }
+    if (target.lastSeen && now - target.lastSeen > 30000) {
+      return { error: `${target.name} 的信号中断了（超过 30 秒没上报位置）` };
+    }
+    if (by.lastSeen && now - by.lastSeen > 30000) {
+      return { error: '你自己的定位刚刚断过，等信号恢复再抓' };
+    }
+
+    const accBy = by.acc || 0;
+    const accTarget = target.acc || 0;
+    if (accBy > room.config.minAccuracy || accTarget > room.config.minAccuracy) {
+      return {
+        error: `定位精度不够（你 ${Math.round(accBy)} 米 / 对方 ${Math.round(accTarget)} 米），需要都小于 ${room.config.minAccuracy} 米`,
+      };
+    }
+
+    const d = haversine(by, target);
+    if (d > room.config.catchRadius) {
+      return { error: `相距 ${Math.round(d)} 米，必须贴到 ${room.config.catchRadius} 米以内才算抓到` };
+    }
+
+    const req = {
+      id: 'C' + crypto.randomBytes(3).toString('hex'),
+      byId,
+      byName: by.name,
+      targetId,
+      targetName: target.name,
+      distance: +(d.toFixed(1)),
+      createdAt: now,
+      expiresAt: now + room.config.confirmWindowMs,
+    };
+    room.pendingCatch = req;
+    room.touchEvent('catchreq', `${by.name} 已经贴到 ${target.name} 身边（${Math.round(d)} 米），等待对方确认`, {
+      byId,
+      targetId,
+    });
+    this.broadcast(room);
+    return { ok: true, request: req };
+  }
+
+  /** 抓捕第二步：被抓的猫确认（或被判无效） */
+  confirmCatch(room, playerId, requestId, accept) {
+    const req = room.pendingCatch;
+    if (!req || req.id !== requestId) return { error: '这次抓捕请求已失效' };
+    if (req.targetId !== playerId) return { error: '只有被抓住的人可以确认' };
+
+    const now = Date.now();
+    if (now > req.expiresAt) {
+      room.pendingCatch = null;
+      this.broadcast(room);
+      return { error: '确认超时，这次抓捕不算' };
+    }
+
+    const by = room.players.get(req.byId);
+    const target = room.players.get(req.targetId);
+    if (!by || !target) {
+      room.pendingCatch = null;
+      return { error: '有玩家已经离开' };
+    }
+
+    if (!accept) {
+      room.pendingCatch = null;
+      room.touchEvent('catchreject', `${target.name} 表示没有被抓（当时相距 ${req.distance} 米）`);
+      this.broadcast(room);
+      return { ok: true, accepted: false };
+    }
+
+    // 确认的那一瞬间再复核一次距离，防止确认前已经跑开
+    const d = haversine(by, target);
+    const limit = room.config.catchRadius * room.config.catchGrace;
+    if (d > limit) {
+      room.pendingCatch = null;
+      room.touchEvent('catchreject', `确认时双方已相距 ${Math.round(d)} 米，抓捕不成立`);
+      this.broadcast(room);
+      return { error: `确认时你们已相距 ${Math.round(d)} 米，超过 ${Math.round(limit)} 米，不算被抓` };
+    }
+
+    target.caught = true;
+    target.caughtAt = now;
+    target.survivedMs = Math.max(0, now - (target.roundStartedAt || room.roundStartedAt || room.createdAt));
+    by.score += 100;
+    room.pendingCatch = null;
+    room.touchEvent('catch', `${by.name} 抓住了 ${target.name}（相距 ${Math.round(d)} 米，双方已确认）`, {
+      byId: req.byId,
+      targetId: req.targetId,
+    });
+    if (room.aliveHiders().length === 0) {
+      this.endGame(room, 'allcaught');
+    } else {
+      this.broadcast(room);
+    }
+    return { ok: true, accepted: true, distance: +(d.toFixed(1)) };
+  }
+
+  /** 清理超时未确认的抓捕请求（由 server.js 每秒调用） */
+  sweepPending() {
+    const now = Date.now();
+    for (const room of this.rooms.values()) {
+      if (room.pendingCatch && now > room.pendingCatch.expiresAt) {
+        room.pendingCatch = null;
+        room.touchEvent('catchreject', '抓捕确认超时，自动失效');
+        this.broadcast(room);
+      }
+    }
+  }
+
+  /** 猫的主动技能：屏息 20 秒，期间从鬼的雷达上彻底消失，冷却 2 分钟 */
+  useGasp(room, playerId) {
+    if (room.phase !== 'seeking') return { error: '只能在搜寻阶段屏息' };
+    const p = room.players.get(playerId);
+    if (!p || p.role !== 'hider') return { error: '只有猫可以屏息' };
+    if (p.caught) return { error: '你已经被抓住了' };
+    const now = Date.now();
+    if (p.hiddenUntil > now) return { error: '正在屏息中' };
+    if (p.hideCooldownUntil > now) {
+      return { error: `冷却中，还要 ${Math.ceil((p.hideCooldownUntil - now) / 1000)} 秒` };
+    }
+    p.hiddenUntil = now + 20000;
+    p.hideCooldownUntil = now + 20000 + 120000;
+    room.touchEvent('gasp', `${p.name} 屏住了呼吸，从雷达上消失了 20 秒`);
+    this.broadcast(room);
+    return { ok: true, hiddenUntil: p.hiddenUntil };
+  }
+
+  checkTask(room, playerId, pointId) {
+    if (room.phase !== 'seeking' && room.phase !== 'hiding') return { error: '游戏未开始' };
+    const p = room.players.get(playerId);
+    const pt = room.taskPoints.find((t) => t.id === pointId);
+    if (!p || !pt) return { error: '任务点不存在' };
+    if (p.role !== 'hider') return { error: '只有猫可以打卡任务点' };
+    if (p.caught) return { error: '你已经被抓住了，无法打卡' };
+    if (pt.doneBy.includes(playerId)) return { error: '这个任务点你已经打过了' };
+    if (p.lat == null) return { error: '请先获取定位' };
+    const d = haversine(p, pt);
+    if (d > room.config.taskRadius) {
+      return { error: `距离任务点还有 ${Math.round(d)} 米（需进入 ${room.config.taskRadius} 米）` };
+    }
+    pt.doneBy.push(playerId);
+    p.tasksDone += 1;
+    p.score += 50;
+    room.touchEvent('task', `${p.name} 打卡了任务点 ${pt.id}，+50 分`);
+    this.broadcast(room);
+    return { ok: true };
+  }
+
+  resetRoom(room) {
+    if (room.timer) {
+      clearTimeout(room.timer);
+      room.timer = null;
+    }
+    if (room.taskTimer) {
+      clearTimeout(room.taskTimer);
+      room.taskTimer = null;
+    }
+    room.phase = 'lobby';
+    room.phaseEndsAt = 0;
+    room.result = null;
+    room.taskPoints = [];
+    room.events = [];
+    room.radarCache.clear();
+    room.pendingCatch = null;
+    for (const p of room.players.values()) {
+      p.role = 'hider';
+      p.caught = false;
+      p.score = 0;
+      p.tasksDone = 0;
+      p.survivedMs = 0;
+      p.joinedAt = Date.now();
+    }
+    if (room.sniffTimer) { clearTimeout(room.sniffTimer); room.sniffTimer = null; }
+    room.sniff = null;
+    room.touchEvent('phase', '房主重置了房间，回到准备状态');
+    this.broadcast(room);
+  }
+
+  removePlayer(room, playerId) {
+    const p = room.players.get(playerId);
+    if (!p) return;
+    const wasGhost = p.role === 'it';
+    room.players.delete(playerId);
+    room.touchEvent('leave', `${p.name} 离开了房间`);
+    if (wasGhost && (room.phase === 'hiding' || room.phase === 'seeking')) {
+      this.endGame(room, 'ghostgone');
+      return;
+    }
+    if (room.hostId === playerId) {
+      const next = [...room.players.values()][0];
+      room.hostId = next ? next.id : null;
+    }
+    this.broadcast(room);
+  }
+
+  /* ---- 视角裁剪 + 序列化 ---- */
+
+  /** 生成某个玩家看到的状态：鬼看不到猫的真实坐标 */
+  stateFor(room, viewerId) {
+    const viewer = room.players.get(viewerId);
+    const cfg = room.config;
+    const radarOn = room.phase === 'seeking' && cfg.radar !== 'off';
+    const now = Date.now();
+
+    // 模糊模式下每 12 秒重新抖动一次坐标，保证同一窗口内看到的是稳定的假点
+    if (room.phase === 'seeking' && cfg.radar === 'fuzzy') {
+      if (now - room.radarAt > RADAR_REFRESH_MS.fuzzy) {
+        room.radarAt = now;
+        room.radarCache.clear();
+      }
+    }
+
+    const fakePos = (id, real) => {
+      if (!real || real.lat == null) return null;
+      if (cfg.radar === 'exact') return { lat: real.lat, lng: real.lng };
+      let c = room.radarCache.get(id);
+      if (!c) {
+        const b = Math.random() * Math.PI * 2;
+        const r = FUZZY_METERS * (0.5 + Math.random() * 0.8);
+        c = offsetPoint(real, r, b);
+        room.radarCache.set(id, c);
+      }
+      return c;
+    };
+
+    const players = [...room.players.values()].map((p) => {
+      const isSelf = p.id === viewerId;
+      const isGhostViewer = viewer && viewer.role === 'it';
+      const isHiding = room.phase === 'hiding';
+      let lat = p.lat;
+      let lng = p.lng;
+      let hidden = false;
+
+      const other = !isSelf;
+      // 躲藏阶段：任何人（除自己）位置都不外露
+      if (other && isHiding) hidden = true;
+      // 搜寻阶段：鬼看猫要走雷达（可能模糊或延迟）
+      if (other && isGhostViewer && p.role === 'hider' && room.phase === 'seeking') {
+        if (p.hiddenUntil > now) {
+          // 屏息中：雷达上彻底消失
+          hidden = true;
+        } else if (cfg.radar === 'off') {
+          hidden = true;
+        } else {
+          const f = fakePos(p.id, p);
+          if (f) {
+            lat = f.lat;
+            lng = f.lng;
+          }
+        }
+      }
+      // 离线/超时的人位置也要隐藏
+      if (other && p.lastSeen && now - p.lastSeen > 60000) hidden = true;
+
+      return {
+        id: p.id,
+        name: p.name,
+        role: p.role,
+        lat: hidden ? null : lat,
+        lng: hidden ? null : lng,
+        acc: hidden ? null : p.acc,
+        online: !!p.online,
+        gasping: p.hiddenUntil > now,
+        gaspCooldown: Math.max(0, p.hideCooldownUntil - now),
+        caught: p.caught,
+        caughtAt: p.caughtAt,
+        score: p.score,
+        tasksDone: p.tasksDone,
+        isHost: p.id === room.hostId,
+        isSelf,
+        ghosted: hidden, // 客户端据此显示"信号丢失"
+      };
+    });
+
+    return {
+      code: room.code,
+      phase: room.phase,
+      phaseEndsAt: room.phaseEndsAt,
+      serverNow: now,
+      hostId: room.hostId,
+      config: room.config,
+      players,
+      taskPoints: room.taskPoints.map((t) => ({
+        id: t.id,
+        lat: t.lat,
+        lng: t.lng,
+        doneBy: t.doneBy,
+        title: t.title || null,
+        label: t.label || null,
+        kind: t.kind || null,
+        moved: !!t.moved,
+      })),
+      seed: room.seed,
+      events: room.events.slice(-6),
+      sniff: viewer && viewer.role === 'it' ? room.sniff : null,
+      result: room.result,
+      youAre: viewer ? viewer.role : null,
+      pendingCatch: room.pendingCatch
+        ? {
+            id: room.pendingCatch.id,
+            byId: room.pendingCatch.byId,
+            byName: room.pendingCatch.byName,
+            targetId: room.pendingCatch.targetId,
+            targetName: room.pendingCatch.targetName,
+            distance: room.pendingCatch.distance,
+            expiresAt: room.pendingCatch.expiresAt,
+          }
+        : null,
+    };
+  }
+}
+
+module.exports = { GameManager, Room, haversine, DEFAULT_CONFIG };

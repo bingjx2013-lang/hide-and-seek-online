@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#0b1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="躲猫猫">
+<title>躲猫猫 · 户外真人 Hide &amp; Seek</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<link rel="stylesheet" href="./vendor/leaflet.css">
+<link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <header id="hud" class="hud hidden">
+    <div class="hud-left">
+      <span id="hud-role" class="pill">—</span>
+      <span id="hud-code" class="hud-code">----</span>
+      <span id="hud-acc" class="hud-acc" title="当前定位精度">±--</span>
+      <span id="hud-ble" class="hud-ble hidden" title="附近蓝牙设备（安卓 App 有效）">📶</span>
+    </div>
+    <div class="hud-center">
+      <div id="hud-phase" class="hud-phase">准备中</div>
+      <div id="hud-timer" class="hud-timer">--:--</div>
+      <div id="hud-sniff" class="hud-sniff hidden"></div>
+    </div>
+    <div class="hud-right">
+      <button id="btn-gps" class="icon-btn" title="定位状态">◎</button>
+      <button id="btn-menu" class="icon-btn" title="菜单">☰</button>
+    </div>
+  </header>
+
+  <section id="screen-home" class="screen active">
+    <div class="home-wrap">
+      <div class="logo">🐱</div>
+      <h1 class="title">躲猫猫</h1>
+      <p class="subtitle">户外真人 Hide &amp; Seek · 一局十分钟</p>
+
+      <label class="field">
+        <span class="field-label">我的昵称</span>
+        <input id="input-name" class="input" maxlength="12" placeholder="给自己起个代号" autocomplete="off">
+      </label>
+
+      <button id="btn-create" class="btn btn-primary btn-lg">创建房间</button>
+
+      <div class="join-row">
+        <input id="input-code" class="input code-input" inputmode="numeric" maxlength="4" placeholder="房间码">
+        <button id="btn-join" class="btn btn-ghost">加入</button>
+      </div>
+
+      <div class="home-links">
+        <button class="link-btn" data-open="rules">玩法说明</button>
+        <button class="link-btn" data-open="history">历史战绩</button>
+        <button class="link-btn" data-open="settings">设置</button>
+      </div>
+      <p id="home-hint" class="hint">户外使用：打开定位，和小伙伴各自用自己的手机加入同一房间</p>
+    </div>
+  </section>
+
+  <section id="screen-lobby" class="screen">
+    <div class="lobby-wrap">
+      <div class="room-badge">
+        <span class="room-label">房间码</span>
+        <span id="lobby-code" class="room-code">0000</span>
+        <button id="btn-copy-code" class="btn btn-mini">复制</button>
+      </div>
+      <button id="btn-invite" class="btn btn-primary btn-lg" style="margin-bottom:14px">邀请好友（扫码加入）</button>
+
+      <div class="card">
+        <div class="card-head"><h3>玩家 <span id="lobby-count" class="count">0/12</span></h3></div>
+        <ul id="lobby-players" class="player-list"></ul>
+      </div>
+
+      <div id="host-panel" class="card hidden">
+        <div class="card-head"><h3>房间设置（房主）</h3></div>
+        <div class="settings-grid">
+          <label class="set-row"><span>躲藏准备</span>
+            <select id="set-hide" class="select">
+              <option value="30">30 秒</option><option value="60">60 秒</option><option value="90" selected>90 秒</option>
+              <option value="120">120 秒</option><option value="180">180 秒</option>
+            </select>
+          </label>
+          <label class="set-row"><span>搜寻时间</span>
+            <select id="set-seek" class="select">
+              <option value="60">1 分钟（快速局）</option><option value="300" selected>5 分钟</option><option value="600">10 分钟</option>
+              <option value="900">15 分钟</option><option value="1200">20 分钟</option>
+            </select>
+          </label>
+          <label class="set-row"><span>抓捕距离</span>
+            <select id="set-catch" class="select">
+              <option value="3">3 米（贴身，误差大时抓不到）</option>
+              <option value="5">5 米（硬核）</option>
+              <option value="8" selected>8 米（推荐）</option>
+              <option value="15">15 米（宽松）</option>
+              <option value="25">25 米（很宽松）</option>
+            </select>
+          </label>
+          <label class="set-row"><span>鬼的嗅探</span>
+            <select id="set-sniff" class="select">
+              <option value="0">关闭</option>
+              <option value="30">每 30 秒嗅一次</option>
+              <option value="60" selected>每 60 秒嗅一次</option>
+              <option value="120">每 2 分钟嗅一次</option>
+            </select>
+          </label>
+          <label class="set-row"><span>鬼的雷达</span>
+            <select id="set-radar" class="select">
+              <option value="exact">精确（每 3 秒刷新）</option>
+              <option value="fuzzy" selected>模糊（偏移 ±80 米）</option>
+              <option value="off">关闭（纯靠眼力）</option>
+            </select>
+          </label>
+          <label class="set-row"><span>任务点</span>
+            <select id="set-task" class="select">
+              <option value="0">不生成</option><option value="2">2 个</option>
+              <option value="3" selected>3 个</option><option value="5">5 个</option>
+            </select>
+          </label>
+          <label class="set-row"><span>指定「鬼」</span>
+            <select id="set-ghost" class="select"><option value="">随机抽签</option></select>
+          </label>
+        </div>
+        <button id="btn-start" class="btn btn-primary btn-lg">开始游戏</button>
+      </div>
+
+      <p id="lobby-tip" class="hint">等房主开局…</p>
+      <button id="btn-leave-lobby" class="btn btn-ghost btn-sm">离开房间</button>
+    </div>
+  </section>
+
+  <section id="screen-game" class="screen">
+    <div id="map"></div>
+    <div id="radar-fallback" class="radar-fallback hidden">
+      <div class="radar-ring"></div>
+      <div id="radar-blips"></div>
+      <span class="radar-label">雷达视图（地图瓦片不可用）</span>
+    </div>
+
+    <div id="toast-layer" class="toast-layer"></div>
+
+    <div id="action-sheet" class="action-sheet">
+      <div class="sheet-grab" id="sheet-grab"></div>
+      <div class="sheet-tools">
+        <button id="btn-gasp" class="btn btn-ghost btn-sm hidden">屏息隐身 20 秒</button>
+        <span id="gasp-tip" class="mini-tip"></span>
+      </div>
+      <div id="sheet-body" class="sheet-body">
+        <div id="sheet-title" class="sheet-title">附近目标</div>
+        <div id="sheet-list" class="sheet-list"></div>
+        <div id="sheet-empty" class="sheet-empty">附近暂时没有目标</div>
+      </div>
+    </div>
+
+    <div id="gps-warn" class="gps-warn hidden"></div>
+  </section>
+
+  <section id="screen-result" class="screen">
+    <div class="result-wrap">
+      <div id="result-title" class="result-title">本局结束</div>
+      <div id="result-sub" class="result-sub"></div>
+      <ul id="result-list" class="result-list"></ul>
+      <div class="result-actions">
+        <button id="btn-again" class="btn btn-primary hidden">再来一局（房主）</button>
+        <button id="btn-back-home" class="btn btn-ghost">返回首页</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="big-alert" class="big-alert hidden">
+    <div class="big-card">
+      <div id="big-icon" class="big-icon">🔔</div>
+      <div id="big-title" class="big-title"></div>
+      <div id="big-body" class="big-body"></div>
+      <div id="big-count" class="big-count"></div>
+      <div class="big-progress-track"><div id="big-progress" class="big-progress"></div></div>
+      <div id="big-actions" class="big-actions hidden"></div>
+    </div>
+  </div>
+
+  <div id="overlay" class="overlay hidden">
+    <div class="overlay-card">
+      <div class="overlay-head">
+        <h2 id="overlay-title">标题</h2>
+        <button id="overlay-close" class="icon-btn">✕</button>
+      </div>
+      <div id="overlay-body" class="overlay-body"></div>
+    </div>
+  </div>
+
+</div>
+<script src="./vendor/leaflet.js"></script>
+<script src="./js/feedback.js"></script>
+<script src="./js/net.js"></script>
+<script src="./js/map.js"></script>
+<script src="./js/app.js"></script>
+</body>
+</html>

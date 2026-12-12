@@ -1,0 +1,1529 @@
+[
+  {
+    "code": "9508",
+    "endedAt": 1797039687631,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 3,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 30,
+      "radar": "exact",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "9vuap59mua",
+        "name": "mcs",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "jeb6gfki50",
+        "name": "玩家",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "4090",
+    "endedAt": 1797039413992,
+    "reason": "ghostgone",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 120,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 0,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": []
+  },
+  {
+    "code": "4798",
+    "endedAt": 1797039353991,
+    "reason": "ghostgone",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 120,
+      "catchRadius": 10,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 0,
+      "sniffEvery": 20,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "mdivbh48",
+        "name": "乙",
+        "role": "hider",
+        "score": 43,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "8214",
+    "endedAt": 1797039214050,
+    "reason": "ghostgone",
+    "config": {
+      "hideSeconds": 15,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "exact",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "15u901t4",
+        "name": "甲",
+        "role": "hider",
+        "score": 30,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "q77ulmxl",
+        "name": "丙",
+        "role": "hider",
+        "score": 30,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "8214",
+    "endedAt": 1797039211411,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 15,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "extraTaskEvery": 20,
+      "sniffEvery": 60,
+      "radar": "exact",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "xk3u6lfo",
+        "name": "乙",
+        "role": "it",
+        "score": 100,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "q77ulmxl",
+        "name": "丙",
+        "role": "hider",
+        "score": 87,
+        "caught": false,
+        "tasksDone": 1
+      },
+      {
+        "id": "15u901t4",
+        "name": "甲",
+        "role": "hider",
+        "score": 0,
+        "caught": true,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "8201",
+    "endedAt": 1797039183848,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "u04ylzwn5z",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "4mmsmd0d2s",
+        "name": "阿乙",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "1855",
+    "endedAt": 1797038951998,
+    "reason": "allcaught",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "z2b36pzo7y",
+        "name": "阿乙",
+        "role": "it",
+        "score": 100,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "s4sjmn0om3",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 0,
+        "caught": true,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "1557",
+    "endedAt": 1797038881218,
+    "reason": "allcaught",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "ses2uwg3ib",
+        "name": "阿乙",
+        "role": "it",
+        "score": 100,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "eo0htokfjl",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 0,
+        "caught": true,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "8330",
+    "endedAt": 1797038840298,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "a3hpu54lxx",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 89,
+        "caught": false,
+        "tasksDone": 1
+      },
+      {
+        "id": "e1cr5hvpae",
+        "name": "阿乙",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "6529",
+    "endedAt": 1797038273971,
+    "reason": "ghostgone",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 120,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 0,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": []
+  },
+  {
+    "code": "4631",
+    "endedAt": 1797038145622,
+    "reason": "ghostgone",
+    "config": {
+      "hideSeconds": 15,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "exact",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "jproaywy",
+        "name": "甲",
+        "role": "hider",
+        "score": 30,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "gxbe72lh",
+        "name": "丙",
+        "role": "hider",
+        "score": 30,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "4631",
+    "endedAt": 1797038142980,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 15,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "extraTaskEvery": 20,
+      "sniffEvery": 60,
+      "radar": "exact",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "9487fckr",
+        "name": "乙",
+        "role": "it",
+        "score": 100,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "gxbe72lh",
+        "name": "丙",
+        "role": "hider",
+        "score": 87,
+        "caught": false,
+        "tasksDone": 1
+      },
+      {
+        "id": "jproaywy",
+        "name": "甲",
+        "role": "hider",
+        "score": 0,
+        "caught": true,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "9125",
+    "endedAt": 1797038050895,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "zxcn3j4nsh",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "z5b11742yp",
+        "name": "阿乙",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "6522",
+    "endedAt": 1797037983532,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "4lgb8jh0k3",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "m18kg52s3j",
+        "name": "阿乙",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "6298",
+    "endedAt": 1797037931954,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "1wz6n82xsu",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "xxzl9uzt6s",
+        "name": "阿乙",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "2562",
+    "endedAt": 1797037841437,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "5qumsqawu3",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "z8m7pbvtq2",
+        "name": "阿乙",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "8849",
+    "endedAt": 1797037780190,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "tsety43lmp",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "as56flr6pf",
+        "name": "阿乙",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "3905",
+    "endedAt": 1797037708527,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "5gi0yt51q9",
+        "name": "阿乙",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "zqt78ozmrj",
+        "name": "阿甲",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "2469",
+    "endedAt": 1797037639646,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "eo0vfyw5ro",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "mrjbvdrddc",
+        "name": "阿乙",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "6714",
+    "endedAt": 1797037577249,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "krb8ub62bp",
+        "name": "阿乙",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "rnxo6hncum",
+        "name": "阿甲",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "7735",
+    "endedAt": 1797037571334,
+    "reason": "ghostgone",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 120,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 0,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": []
+  },
+  {
+    "code": "6672",
+    "endedAt": 1797036146880,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 30,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "axv2hqziq6",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "r5w2sdlwm2",
+        "name": "阿乙",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "1763",
+    "endedAt": 1797036061414,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 3,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 30,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "jn8gcfwqni",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "rbxegfhghf",
+        "name": "阿乙",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "2258",
+    "endedAt": 1797035942837,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 3,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 30,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "lqnyu09qal",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "94m52mt2u1",
+        "name": "阿乙",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "1363",
+    "endedAt": 1797035873770,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 3,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 30,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "b1n0v1j58e",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "g30rdws62t",
+        "name": "阿乙",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "8841",
+    "endedAt": 1797035685281,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 10,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "yw31vdjkr9",
+        "name": "阿乙",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "xhva3sv7ud",
+        "name": "阿甲",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "1013",
+    "endedAt": 1797035615601,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 10,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "2vaz6jxvz2",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 39,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "juaqzwirc7",
+        "name": "阿乙",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "3475",
+    "endedAt": 1797035208732,
+    "reason": "ghostgone",
+    "config": {
+      "hideSeconds": 15,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "extraTaskEvery": 90,
+      "sniffEvery": 60,
+      "radar": "exact",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "ajsppski",
+        "name": "甲",
+        "role": "hider",
+        "score": 30,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "4wj4kv55",
+        "name": "丙",
+        "role": "hider",
+        "score": 30,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "3475",
+    "endedAt": 1797035206117,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 15,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "extraTaskEvery": 20,
+      "sniffEvery": 60,
+      "radar": "exact",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "uertouob",
+        "name": "乙",
+        "role": "it",
+        "score": 100,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "4wj4kv55",
+        "name": "丙",
+        "role": "hider",
+        "score": 87,
+        "caught": false,
+        "tasksDone": 1
+      },
+      {
+        "id": "ajsppski",
+        "name": "甲",
+        "role": "hider",
+        "score": 0,
+        "caught": true,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "2735",
+    "endedAt": 1797016636812,
+    "reason": "allcaught",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 10,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "2g2tdmcozd",
+        "name": "阿乙",
+        "role": "it",
+        "score": 100,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "82hnul1tds",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 0,
+        "caught": true,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "4510",
+    "endedAt": 1797016573501,
+    "reason": "ghostgone",
+    "config": {
+      "hideSeconds": 15,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "extraTaskEvery": 90,
+      "radar": "exact",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "t5t7p9kr",
+        "name": "甲",
+        "role": "hider",
+        "score": 30,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "qeihnr2j",
+        "name": "丙",
+        "role": "hider",
+        "score": 30,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "4510",
+    "endedAt": 1797016570879,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 15,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "extraTaskEvery": 20,
+      "radar": "exact",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "4osi7l3t",
+        "name": "乙",
+        "role": "it",
+        "score": 100,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "qeihnr2j",
+        "name": "丙",
+        "role": "hider",
+        "score": 87,
+        "caught": false,
+        "tasksDone": 1
+      },
+      {
+        "id": "t5t7p9kr",
+        "name": "甲",
+        "role": "hider",
+        "score": 0,
+        "caught": true,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "9747",
+    "endedAt": 1797016420202,
+    "reason": "allcaught",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 10,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 3,
+      "extraTaskEvery": 90,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "t7u1tl4sbi",
+        "name": "阿乙",
+        "role": "it",
+        "score": 100,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "azcpyohayt",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 0,
+        "caught": true,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "5486",
+    "endedAt": 1797016353318,
+    "reason": "ghostgone",
+    "config": {
+      "hideSeconds": 15,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "extraTaskEvery": 90,
+      "radar": "exact",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "ojsvcysu",
+        "name": "甲",
+        "role": "hider",
+        "score": 30,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "rvhj70e7",
+        "name": "丙",
+        "role": "hider",
+        "score": 30,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "5486",
+    "endedAt": 1797016350749,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 15,
+      "seekSeconds": 60,
+      "catchRadius": 8,
+      "catchGrace": 1.6,
+      "minAccuracy": 20,
+      "confirmWindowMs": 10000,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "extraTaskEvery": 20,
+      "radar": "exact",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "or7sdile",
+        "name": "乙",
+        "role": "it",
+        "score": 100,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "rvhj70e7",
+        "name": "丙",
+        "role": "hider",
+        "score": 87,
+        "caught": false,
+        "tasksDone": 1
+      },
+      {
+        "id": "ojsvcysu",
+        "name": "甲",
+        "role": "hider",
+        "score": 0,
+        "caught": true,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "1656",
+    "endedAt": 1797015633273,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 20,
+      "taskRadius": 40,
+      "taskCount": 0,
+      "radar": "exact",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "bpidk3ero",
+        "name": "公网乙",
+        "role": "hider",
+        "score": 30,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "apidifsnm",
+        "name": "公网甲",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "5672",
+    "endedAt": 1797015187284,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 15,
+      "seekSeconds": 60,
+      "catchRadius": 25,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "iunzti0f",
+        "name": "乙",
+        "role": "it",
+        "score": 100,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "jydw8j79",
+        "name": "甲",
+        "role": "hider",
+        "score": 80,
+        "caught": false,
+        "tasksDone": 1
+      },
+      {
+        "id": "9sjl6nnp",
+        "name": "丙",
+        "role": "hider",
+        "score": 0,
+        "caught": true,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "8792",
+    "endedAt": 1797014848779,
+    "reason": "allcaught",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 20,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "zbsxca645y",
+        "name": "阿乙",
+        "role": "it",
+        "score": 100,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "rqcbwwye7o",
+        "name": "阿甲",
+        "role": "hider",
+        "score": 0,
+        "caught": true,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "1841",
+    "endedAt": 1797014783852,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 30,
+      "seekSeconds": 60,
+      "catchRadius": 20,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "5bcvd6bmdr",
+        "name": "阿乙",
+        "role": "hider",
+        "score": 30,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "wob8i6r1ei",
+        "name": "阿甲",
+        "role": "it",
+        "score": 0,
+        "caught": false,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "3812",
+    "endedAt": 1797014511515,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 15,
+      "seekSeconds": 60,
+      "catchRadius": 25,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "v9x103na",
+        "name": "乙",
+        "role": "it",
+        "score": 100,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "tjqy6tpd",
+        "name": "甲",
+        "role": "hider",
+        "score": 80,
+        "caught": false,
+        "tasksDone": 1
+      },
+      {
+        "id": "7pjiqjer",
+        "name": "丙",
+        "role": "hider",
+        "score": 0,
+        "caught": true,
+        "tasksDone": 0
+      }
+    ]
+  },
+  {
+    "code": "3648",
+    "endedAt": 1797014306434,
+    "reason": "timeup",
+    "config": {
+      "hideSeconds": 15,
+      "seekSeconds": 60,
+      "catchRadius": 25,
+      "taskRadius": 40,
+      "taskCount": 2,
+      "radar": "fuzzy",
+      "areaRadius": 1200,
+      "allowGhostMove": false
+    },
+    "rankings": [
+      {
+        "id": "6hchhe6v",
+        "name": "乙",
+        "role": "it",
+        "score": 100,
+        "caught": false,
+        "tasksDone": 0
+      },
+      {
+        "id": "rcb1rt5u",
+        "name": "甲",
+        "role": "hider",
+        "score": 80,
+        "caught": false,
+        "tasksDone": 1
+      },
+      {
+        "id": "mh8idgwp",
+        "name": "丙",
+        "role": "hider",
+        "score": 0,
+        "caught": true,
+        "tasksDone": 0
+      }
+    ]
+  }
+]

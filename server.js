@@ -1,0 +1,417 @@
+'use strict';
+/**
+ * 躲猫猫 · 服务端
+ * 同时提供：静态页面（web/）+ WebSocket 实时联机
+ * 启动：node server.js        → http://0.0.0.0:8080
+ *      TLS=1 node server.js   → https://0.0.0.0:8443（自签证书，手机浏览器可用定位）
+ */
+
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const QRCode = require('qrcode');
+const { WebSocketServer } = require('ws');
+const { GameManager, haversine } = require('./game');
+
+const WEB_DIR = path.join(__dirname, 'web');
+const PORT = Number(process.env.PORT || 8080);
+const TLS_PORT = Number(process.env.TLS_PORT || 8443);
+const USE_TLS = process.env.TLS === '1';
+const CERT_DIR = path.join(__dirname, 'certs');
+
+/* ---------------------------------------------------------- 静态文件服务 */
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
+function lanIps() {
+  const out = [];
+  for (const [name, addrs] of Object.entries(os.networkInterfaces())) {
+    for (const a of addrs || []) {
+      if (a.family === 'IPv4' && !a.internal) out.push({ name, ip: a.address });
+    }
+  }
+  return out;
+}
+
+function sendFile(res, filePath) {
+  fs.readFile(filePath, (err, buf) => {
+    if (err) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('404 Not Found');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
+      'Cache-Control': 'no-cache',
+      // PWA 与子路径安全
+      'Service-Worker-Allowed': '/',
+    });
+    res.end(buf);
+  });
+}
+
+function handler(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const pathname = decodeURIComponent(url.pathname);
+
+  // 让手机知道该访问哪个地址（局域网 IP）
+  if (pathname === '/api/info') {
+    const ips = lanIps();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ips, http: PORT, https: USE_TLS ? TLS_PORT : null }));
+    return;
+  }
+
+  // 生成邀请二维码：/qr?data=<url>
+  if (pathname === '/qr') {
+    const data = (url.searchParams.get('data') || '').slice(0, 300);
+    if (!/^https?:\/\//.test(data)) {
+      res.writeHead(400);
+      res.end('bad data');
+      return;
+    }
+    QRCode.toBuffer(data, { width: 560, margin: 1, color: { dark: '#0b1020', light: '#ffffff' } })
+      .then((buf) => {
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+        res.end(buf);
+      })
+      .catch(() => { res.writeHead(500); res.end('qr error'); });
+    return;
+  }
+
+  if (pathname === '/api/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, rooms: game ? game.rooms.size : 0, now: Date.now() }));
+    return;
+  }
+
+  if (pathname === '/api/history') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(game ? game.history.slice(0, 20) : []));
+    return;
+  }
+
+  // 房间是否存在（客户端加入前快速校验）
+  if (pathname.startsWith('/api/room/')) {
+    const code = pathname.split('/').pop();
+    const room = game ? game.getRoom(code) : null;
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(
+      JSON.stringify(
+        room
+          ? {
+              ok: true,
+              code: room.code,
+              phase: room.phase,
+              players: room.players.size,
+              max: 12,
+            }
+          : { ok: false, error: '房间不存在或已关闭' }
+      )
+    );
+    return;
+  }
+
+  let rel = pathname === '/' ? '/index.html' : pathname;
+  if (rel.includes('..')) {
+    res.writeHead(400);
+    res.end('bad path');
+    return;
+  }
+  const filePath = path.join(WEB_DIR, rel);
+  fs.stat(filePath, (err, st) => {
+    if (err || !st.isFile()) {
+      // SPA 兜底
+      sendFile(res, path.join(WEB_DIR, 'index.html'));
+      return;
+    }
+    sendFile(res, filePath);
+  });
+}
+
+const server = USE_TLS
+  ? https.createServer(
+      {
+        key: fs.readFileSync(path.join(CERT_DIR, 'key.pem')),
+        cert: fs.readFileSync(path.join(CERT_DIR, 'cert.pem')),
+      },
+      handler
+    )
+  : http.createServer(handler);
+
+/* ------------------------------------------------------------ WS 联机层 */
+
+const wss = new WebSocketServer({ server, path: '/ws' });
+
+/** playerId -> { ws, roomCode, id, name } */
+const conns = new Map();
+/** roomCode -> Set<playerId> */
+const roomConns = new Map();
+
+let game;
+const flushPending = new Set();
+let flushTimer = null;
+
+function broadcastRoom(room) {
+  flushPending.add(room.code);
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    for (const code of flushPending) {
+      flushPending.delete(code);
+      const r = game.getRoom(code);
+      if (!r) continue;
+      for (const [pid, c] of conns) {
+        if (c.roomCode !== code || c.ws.readyState !== 1) continue;
+        const state = game.stateFor(r, pid);
+        send(c.ws, { t: 'state', state });
+      }
+    }
+  }, 400);
+}
+
+game = new GameManager(broadcastRoom);
+
+function send(ws, obj) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+}
+
+function err(ws, msg) {
+  send(ws, { t: 'error', msg });
+}
+
+function joinRoom(ws, conn, msg) {
+  const code = String(msg.code || '').trim();
+  const room = game.getRoom(code);
+  if (!room) return err(ws, '房间不存在，请确认房间码');
+  if (room.phase === 'ended') {
+    // 允许加入，房主可重置
+  }
+  const id = conn.id;
+  let player = room.players.get(id);
+
+  if (!player) {
+    if (room.players.size >= 12) return err(ws, '房间已满（最多 12 人）');
+    player = room.addPlayer(id, msg.name);
+  } else {
+    player.online = true;
+    player.name = (msg.name || player.name).slice(0, 12);
+  }
+
+  conn.roomCode = code;
+  if (!roomConns.has(code)) roomConns.set(code, new Set());
+  roomConns.get(code).add(id);
+
+  send(ws, { t: 'joined', code, you: { id, name: player.name }, isHost: room.hostId === id });
+  broadcastRoom(room);
+}
+
+wss.on('connection', (ws, req) => {
+  const id = (() => {
+    // 优先用客户端带来的稳定 id（放在 query），否则新生成
+    const q = new URL(req.url, 'http://x').searchParams.get('pid');
+    if (q && /^[a-z0-9]{6,32}$/.test(q)) return q;
+    return Math.random().toString(36).slice(2, 10);
+  })();
+  const conn = { ws, id, roomCode: null, alive: true };
+  conns.set(id, conn);
+  send(ws, { t: 'hello', id, serverNow: Date.now() });
+
+  ws.on('message', (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return err(ws, '消息格式错误');
+    }
+    conn.alive = true;
+    const room = conn.roomCode ? game.getRoom(conn.roomCode) : null;
+
+    switch (msg.t) {
+      case 'ping':
+        send(ws, { t: 'pong', ts: msg.ts, serverNow: Date.now() });
+        break;
+
+      case 'create': {
+        if (conn.roomCode) game.removePlayer(game.getRoom(conn.roomCode), id);
+        const room = game.createRoom(id, (msg.name || '房主').slice(0, 12));
+        conn.roomCode = room.code;
+        if (!roomConns.has(room.code)) roomConns.set(room.code, new Set());
+        roomConns.get(room.code).add(id);
+        send(ws, { t: 'joined', code: room.code, you: { id, name: msg.name }, isHost: true });
+        broadcastRoom(room);
+        break;
+      }
+
+      case 'join':
+        joinRoom(ws, conn, msg);
+        break;
+
+      case 'pos': {
+        if (!room) return;
+        game.updatePosition(room, id, msg);
+        broadcastRoom(room);
+        break;
+      }
+
+      case 'start': {
+        if (!room) return err(ws, '还没进房间');
+        if (room.hostId !== id) return err(ws, '只有房主可以开始游戏');
+        const r = game.startGame(room, msg.config, msg.ghostId);
+        if (r.error) err(ws, r.error);
+        break;
+      }
+
+      case 'catch': {
+        if (!room) return;
+        const r = game.requestCatch(room, id, msg.targetId);
+        if (r.error) err(ws, r.error);
+        else
+          send(ws, {
+            t: 'toast',
+            text: `已贴到 ${r.request.targetName} 身边（${r.request.distance} 米），等对方确认`,
+            kind: 'good',
+          });
+        break;
+      }
+
+      case 'catchConfirm': {
+        if (!room) return;
+        const r = game.confirmCatch(room, id, msg.requestId, msg.accept !== false);
+        if (r.error) err(ws, r.error);
+        else if (r.accepted) send(ws, { t: 'toast', text: '已确认被抓，本局继续', kind: 'bad' });
+        else send(ws, { t: 'toast', text: '已表示没有被抓' });
+        break;
+      }
+
+      case 'gasp': {
+        if (!room) return;
+        const r = game.useGasp(room, id);
+        if (r.error) err(ws, r.error);
+        else send(ws, { t: 'toast', text: '屏息生效，雷达上看不到你了', kind: 'good' });
+        break;
+      }
+
+      case 'task': {
+        if (!room) return;
+        const r = game.checkTask(room, id, msg.pointId);
+        if (r.error) err(ws, r.error);
+        else send(ws, { t: 'toast', text: '打卡成功，+50 分', kind: 'good' });
+        break;
+      }
+
+      case 'retask': {
+        if (!room) return err(ws, '还没进房间');
+        if (room.hostId !== id) return err(ws, '只有房主可以重排任务点');
+        const r = game.reTask(room);
+        if (r.error) err(ws, r.error);
+        else send(ws, { t: 'toast', text: '任务点已经重新安排，几秒后生效', kind: 'good' });
+        break;
+      }
+
+      case 'reset': {
+        if (!room) return;
+        if (room.hostId !== id) return err(ws, '只有房主可以重置');
+        game.resetRoom(room);
+        break;
+      }
+
+      case 'leave':
+        if (room) game.removePlayer(room, id);
+        conn.roomCode = null;
+        break;
+
+      default:
+        err(ws, `未知指令 ${msg.t}`);
+    }
+  });
+
+  ws.on('close', () => {
+    const room = conn.roomCode ? game.getRoom(conn.roomCode) : null;
+    if (room) {
+      const p = room.players.get(id);
+      if (p) {
+        // 断线不立刻删除，先标记离线，60 秒后由看门狗清理
+        p.online = false;
+        broadcastRoom(room);
+      }
+    }
+    if (conn.roomCode && roomConns.has(conn.roomCode)) roomConns.get(conn.roomCode).delete(id);
+    conns.delete(id);
+  });
+
+  ws.on('pong', () => {
+    conn.alive = true;
+  });
+});
+
+/* 抓捕确认超时检查 */
+setInterval(() => {
+  try {
+    game.sweepPending();
+  } catch (e) {
+    console.warn('[sweep]', e.message);
+  }
+}, 1000);
+
+/* 心跳 + 离线清理 + 空房间回收 */
+setInterval(() => {
+  for (const [id, c] of conns) {
+    if (c.ws.readyState !== 1) {
+      conns.delete(id);
+      continue;
+    }
+    try {
+      c.ws.ping();
+    } catch {}
+  }
+  for (const [code, room] of game.rooms) {
+    for (const p of [...room.players.values()]) {
+      if (!roomConns.get(code) || !roomConns.get(code).has(p.id)) {
+        if (p.lastSeen && Date.now() - p.lastSeen > 120000) game.removePlayer(room, p.id);
+      }
+    }
+    const hasConn = roomConns.get(code) && roomConns.get(code).size > 0;
+    if (!hasConn && Date.now() - room.createdAt > 3 * 60 * 1000) {
+      if (room.timer) clearTimeout(room.timer);
+      game.rooms.delete(code);
+      roomConns.delete(code);
+    }
+  }
+}, 30000);
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[躲猫猫] HTTP  http://0.0.0.0:${PORT}`);
+});
+
+if (USE_TLS && fs.existsSync(path.join(CERT_DIR, 'cert.pem'))) {
+  const tls = https.createServer(
+    {
+      key: fs.readFileSync(path.join(CERT_DIR, 'key.pem')),
+      cert: fs.readFileSync(path.join(CERT_DIR, 'cert.pem')),
+    },
+    handler
+  );
+  const tlsWss = new WebSocketServer({ server: tls, path: '/ws' });
+  // 复用同一套连接处理：把主 wss 的连接逻辑抽出来挂上
+  wss._handlers = wss._handlers || wss.listeners('connection');
+  tlsWss.on('connection', (ws, req) => {
+    for (const fn of wss.listeners('connection')) fn(ws, req);
+  });
+  tls.listen(TLS_PORT, '0.0.0.0', () => {
+    console.log(`[躲猫猫] HTTPS https://0.0.0.0:${TLS_PORT}（手机定位需用这个地址）`);
+  });
+}
