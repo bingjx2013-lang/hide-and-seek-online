@@ -13,6 +13,8 @@
     traveled: 0,         // 本局跑动距离（本地统计）
     prevPhase: null,
     wasDown: false,      // 是否经历过断线（用于提示"已恢复"）
+    lastCalibAt: 0,      // 最近一次校准结果时间戳
+    calibWasActive: false,
     lastDownToast: 0,
     scanOn: false,       // 原生壳蓝牙扫描是否已开启
     lastBleAt: 0,        // 上次刷新附近设备的时间
@@ -227,6 +229,35 @@
         }
         S.lastTravelPos = { lat: S.selfPos.lat, lng: S.selfPos.lng };
         S.travelT = now;
+      }
+    }
+
+    // ---- 多设备定位校准：倒计时 + 结果提示 ----
+    const cal = st.calib;
+    if (cal) {
+      if (cal.active) {
+        const left = Math.max(0, Math.ceil((cal.endsAt - Date.now()) / 1000));
+        if (left > 0) gpsWarn(`定位校准中：所有人站到一起别动 · 剩余 ${left} 秒`);
+      } else if (S.calibWasActive) {
+        gpsWarn(null);
+      }
+      S.calibWasActive = cal.active;
+      if (cal.result && cal.result.at && cal.result.at !== S.lastCalibAt) {
+        S.lastCalibAt = cal.result.at;
+        if (cal.result.ok) {
+          const mine = (cal.result.applied || []).find((x) => x.pid === Net.pid);
+          let txt = '定位校准完成';
+          if (mine) {
+            txt = mine.skipped
+              ? `你的偏差超过 40 米（约 ${mine.meters} 米），这次没校准成功，建议重开 GPS 再来`
+              : `你的系统偏差 ${mine.meters} 米已扣除，位置和抓捕判定都更准了`;
+          }
+          toast(txt, 'ok');
+          Feedback.speak('定位校准完成');
+          Feedback.vibrate([120, 80, 120]);
+        } else {
+          toast('校准失败：' + (cal.result.reason || '未知原因'), 'warn');
+        }
       }
     }
 
@@ -1171,6 +1202,12 @@
     if (tvb) tvb.onclick = () => {
       try { Feedback.unlock(); } catch (e) {}
       Feedback.vibrate([200, 100, 200, 100, 400]);
+    };
+
+    const btnCalib = $('#btn-calib');
+    if (btnCalib) btnCalib.onclick = () => {
+      Net.send({ t: 'calib', seconds: 12 });
+      toast('已请求校准：所有人走到一起站好别动，12 秒后自动完成');
     };
 
     startGeo();

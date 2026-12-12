@@ -144,11 +144,13 @@ const MapView = (() => {
     const isIt = p.role === 'it';
     const accText = p.acc && p.acc > 0 && p.acc <= 300 && !p.isSelf
       ? `<span class="acc">±${Math.round(p.acc)}m</span>` : '';
-    const cls = `disc${isIt ? ' it' : ''}${p.caught ? ' caught' : ''}`;
+    const weak = p.accMedian != null && p.accMedian > 20 && !p.isSelf;
+    const rankTag = p.qualityRank === 1 && p.accMedian != null ? '<span class="rank">🎯</span>' : '';
+    const cls = `disc${isIt ? ' it' : ''}${p.caught ? ' caught' : ''}${weak ? ' weak' : ''}`;
     const face = isIt ? '👹' : p.caught ? '💀' : '🐱';
     return L.divIcon({
       className: 'player-marker',
-      html: `<div class="pmarker"><div class="${cls}">${face}</div><div class="nm">${escapeHtml(p.name)}${accText}</div></div>`,
+      html: `<div class="pmarker"><div class="${cls}">${face}</div><div class="nm">${rankTag}${escapeHtml(p.name)}${accText}</div></div>`,
       iconSize: [64, 48],
       iconAnchor: [32, 22],
     });
@@ -223,7 +225,7 @@ const MapView = (() => {
     for (const p of state.players) {
       if (p.isSelf) continue;
       const mk = markers.get(p.id);
-      const sig = `${p.lat},${p.lng},${p.role},${p.caught},${p.name},${p.acc}`;
+      const sig = `${p.lat},${p.lng},${p.role},${p.caught},${p.name},${p.acc},${p.accMedian},${p.qualityRank}`;
       if (p.lat == null || p.lng == null) {
         if (mk) { map.removeLayer(mk.marker); markers.delete(p.id); }
         continue;

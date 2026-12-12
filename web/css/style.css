@@ -236,6 +236,9 @@ body {
 .pmarker .nm .acc { margin-left: 4px; font-size: 9px; color: #8fc3ff; }
 .test-row { display: flex; gap: 8px; margin-top: 10px; }
 .test-row .btn { flex: 1; font-size: 12px; }
+.calib-btn { width: 100%; margin-top: 8px; font-size: 13px; }
+.pmarker .disc.weak { opacity: .55; filter: grayscale(.25); }
+.pmarker .nm .rank { margin-right: 3px; color: #ffd479; }
 .tmarker .flag {
   width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
   background: rgba(255,176,32,.20); border: 1.5px solid var(--warn); font-size: 13px;

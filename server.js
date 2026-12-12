@@ -15,7 +15,10 @@ const QRCode = require('qrcode');
 const { WebSocketServer } = require('ws');
 const { GameManager, haversine } = require('./game');
 
-const WEB_DIR = path.join(__dirname, '..', 'web');
+// 兼容两种目录结构：本地 server/ 用 ../web，云端根目录用 ./web
+const WEB_DIR = fs.existsSync(path.join(__dirname, 'web'))
+  ? path.join(__dirname, 'web')
+  : path.join(__dirname, '..', 'web');
 const PORT = Number(process.env.PORT || 8080);
 // 兜底：某些云平台构建时漏掉 web/ 目录，此时从 CDN 直接拉取静态文件
 const REMOTE_SOURCES = [
@@ -322,6 +325,13 @@ wss.on('connection', (ws, req) => {
         if (!room) return;
         game.updatePosition(room, id, msg);
         broadcastRoom(room);
+        break;
+      }
+
+      case 'calib': {
+        if (!room) return err(ws, '还没进房间');
+        const r = game.startCalib(room, id, msg.seconds);
+        if (r.error) err(ws, r.error);
         break;
       }
 
