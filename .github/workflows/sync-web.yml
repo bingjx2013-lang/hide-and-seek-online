@@ -18,12 +18,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: 拉取最新代码包并覆盖
         run: |
-          curl -fsSL -o /tmp/src.zip "https://aka.doubaocdn.com/s/37bjavv08K"
+          curl -fsSL -o /tmp/src.zip "https://aka.doubaocdn.com/s/x8OdkfPVwN"
           unzip -o /tmp/src.zip -d .
       - name: 提交
         run: |
           git config user.name "sync-bot"
           git config user.email "sync-bot@users.noreply.github.com"
           git add -A
-          git commit -m "sync-web: v10-audit 审计修复 + APK 1.4" || echo nothing
+          git commit -m "sync-web: v10.1 UI 修复 + 安全框架" || echo nothing
           git push
