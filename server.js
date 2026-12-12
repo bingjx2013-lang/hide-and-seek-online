@@ -19,7 +19,7 @@ const { GameManager, haversine } = require('./game');
 const WEB_DIR = fs.existsSync(path.join(__dirname, 'web'))
   ? path.join(__dirname, 'web')
   : path.join(__dirname, '..', 'web');
-const WEB_VERSION = 'v8-voice-world';
+const WEB_VERSION = 'v9-world-eternal';
 const PORT = Number(process.env.PORT || 8080);
 // 兜底：某些云平台构建时漏掉 web/ 目录，此时从 CDN 直接拉取静态文件
 const REMOTE_SOURCES = [
@@ -302,6 +302,7 @@ function joinRoom(ws, conn, msg) {
     const cap = (room.config && room.config.maxPlayers) || 12;
     if (room.players.size >= cap) return err(ws, `房间已满（上限 ${cap} 人，房主可在设置里调）`);
     player = room.addPlayer(id, msg.name);
+    if (room.mode === 'world') game.worldEnter(room, player);
   } else {
     player.online = true;
     player.name = (msg.name || player.name).slice(0, 12);
@@ -359,8 +360,10 @@ wss.on('connection', (ws, req) => {
         break;
 
       case 'world': {
-        game.worldRoom();
-        joinRoom(ws, conn, { code: 'WORLD', name: msg.name });
+        const wlat = Number(msg.lat);
+        const wlng = Number(msg.lng);
+        const wroom = game.worldRoomFor(Number.isFinite(wlat) ? wlat : 0, Number.isFinite(wlng) ? wlng : 0);
+        joinRoom(ws, conn, { code: wroom.code, name: msg.name });
         break;
       }
 

@@ -168,16 +168,18 @@
       Net.connect();
       const go = () => {
         if (!Net.connected) return setTimeout(go, 400);
-        Net.joinRoom('WORLD', name);
+        const p = S.selfPos || {};
+        // 按当前位置自动分配街区：人再多也会分到不同街区，不会挤成一坨
+        Net.send({ t: 'world', name, lat: p.lat || 0, lng: p.lng || 0 });
       };
       go();
-      toast('正在进入世界大厅…（陌生人也能一起玩）');
+      toast('正在进入世界大厅…（按你所在位置分配街区）');
     };
   }
 
   /* ---- 版本更新 ---- */
 
-  const APP_WEB_VERSION = 'v8-voice-world';
+  const APP_WEB_VERSION = 'v9-world-eternal';
 
   async function checkUpdate(silent) {
     try {
@@ -400,6 +402,34 @@
       }
     }
 
+    // ---- 世界大厅状态条：轮次、今日积分、悬赏、复活倒计时 ----
+    const wbar = $('#world-bar');
+    if (wbar) {
+      if (st.world) {
+        wbar.classList.remove('hidden');
+        const left = Math.max(0, Math.ceil((st.world.roundEndsAt - (st.serverNow || Date.now())) / 1000));
+        const m = Math.floor(left / 60);
+        const sec = left % 60;
+        $('#world-round').textContent = `第 ${st.world.round || 1} 轮 · 换鬼 ${m}:${String(sec).padStart(2, '0')}`;
+        $('#world-mine').textContent = `今日 ${st.world.myScore || 0} 分 · 悬赏 ${st.world.myBounty || 0}`;
+        const rs = $('#world-respawn');
+        if (st.world.respawnIn > 0) {
+          rs.textContent = `⏳ ${Math.ceil(st.world.respawnIn / 1000)} 秒后回场`;
+          rs.classList.remove('hidden');
+        } else if (st.world.graceIn > 0) {
+          rs.textContent = `🛡 保护 ${Math.ceil(st.world.graceIn / 1000)} 秒`;
+          rs.classList.remove('hidden');
+        } else {
+          rs.classList.add('hidden');
+        }
+        const board = st.world.board || [];
+        const top = board.slice(0, 3).map((b, i) => `${i + 1}.${b.name} ${b.score}`).join(' · ');
+        $('#world-board').textContent = top ? '今日榜：' + top : '今日还没有人得分';
+      } else {
+        wbar.classList.add('hidden');
+      }
+    }
+
     // 事件 toast
     for (const ev of st.events || []) {
       const key = ev.at + '|' + ev.text;
@@ -611,10 +641,19 @@
 
     // ④ 我被抓 → 10 秒弹窗 + 长震（如果同时就结算了，交给结算弹窗，避免叠两层）
     if (my && my.caught && !prev.caught && st.phase !== 'ended') {
+      const wsec = st.world ? Math.round((st.world.respawnIn || 45000) / 1000) : 0;
       Feedback.caughtNotice(
-        `你被 ${st.pendingCatch ? st.pendingCatch.byName : '鬼'} 抓住了，本局继续，可以帮同伴盯着倒计时。`,
+        st.world
+          ? `你被抓了，本局不停：${wsec} 秒后自动回场，回场有 10 秒保护期。`
+          : `你被 ${st.pendingCatch ? st.pendingCatch.byName : '鬼'} 抓住了，本局继续，可以帮同伴盯着倒计时。`,
         true
       );
+    }
+    // 世界大厅：回场提示
+    if (st.world && prev.caught && my && !my.caught) {
+      toast('你回场了，10 秒保护期内别人抓不到你', 'good');
+      Feedback.speak('你回场了，十秒保护期');
+      Feedback.vibrate([100, 60, 100]);
     }
 
     // ⑤ 结算

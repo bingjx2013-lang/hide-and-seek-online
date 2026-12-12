@@ -34,6 +34,11 @@ const DEFAULT_CONFIG = {
   ghostCount: 1,       // 鬼的数量（1~4），猫 = 其余在线玩家
   maxPlayers: 12,      // 房间人数上限（含鬼），2~20
   calibSeconds: 15,    // 集合校准窗口（秒）
+  // —— 世界大厅（永久进行，不结算） ——
+  worldRoundSec: 300,    // 每轮多少秒换一批鬼（60~1200）
+  worldRespawnSec: 45,   // 被抓后多少秒自动回场（20~180）
+  worldGraceSec: 10,     // 回场后无敌秒数（5~30）
+  worldSectorCap: 60,    // 每个街区人数上限，满了自动开下一个街区
 };
 
 const RADAR_REFRESH_MS = { exact: 3000, fuzzy: 12000, off: 60000 };
@@ -123,6 +128,10 @@ function clampConfig(partial, base) {
   if (partial.confirmWindowMs != null) out.confirmWindowMs = num(partial.confirmWindowMs, 5000, 60000, base.confirmWindowMs);
   if (partial.taskRadius != null) out.taskRadius = num(partial.taskRadius, 10, 100, base.taskRadius);
   if (partial.calibSeconds != null) out.calibSeconds = num(partial.calibSeconds, 8, 30, base.calibSeconds);
+  if (partial.worldRoundSec != null) out.worldRoundSec = num(partial.worldRoundSec, 60, 1200, base.worldRoundSec);
+  if (partial.worldRespawnSec != null) out.worldRespawnSec = num(partial.worldRespawnSec, 20, 180, base.worldRespawnSec);
+  if (partial.worldGraceSec != null) out.worldGraceSec = num(partial.worldGraceSec, 5, 30, base.worldGraceSec);
+  if (partial.worldSectorCap != null) out.worldSectorCap = num(partial.worldSectorCap, 10, 200, base.worldSectorCap);
   if (partial.catchGrace != null) {
     const g = Number(partial.catchGrace);
     if (Number.isFinite(g)) out.catchGrace = Math.max(1, Math.min(2.5, Math.round(g * 10) / 10));
@@ -246,6 +255,147 @@ class GameManager {
     return this.rooms.get(String(code || '').trim()) || null;
   }
 
+  /** 世界大厅：按地理网格分街区，人数无限（满了自动开下一区），永久进行不结算 */
+  worldRoomFor(lat, lng) {
+    const g = 0.013; // 约 1.4 公里一格
+    const gx = Math.round((Number(lat) || 0) / g);
+    const gy = Math.round((Number(lng) || 0) / g);
+    const base = `W${gx}_${gy}`;
+    const cap = DEFAULT_CONFIG.worldSectorCap;
+    for (let i = 1; i <= 20; i++) {
+      const key = `${base}_${i}`;
+      const r = this.rooms.get(key);
+      if (!r) return this.newWorldRoom(key);
+      const online = [...r.players.values()].filter((p) => p.online).length;
+      if (online < cap) return r;
+    }
+    return this.rooms.get(`${base}_20`) || this.newWorldRoom(`${base}_20`);
+  }
+
+  newWorldRoom(key) {
+    const r = new Room(key, '__world__');
+    r.code = key;
+    r.mode = 'world';
+    r.isPublic = true;
+    r.hostId = '__world__';
+    r.phase = 'seeking';
+    r.phaseEndsAt = 0;
+    r.config.maxPlayers = DEFAULT_CONFIG.worldSectorCap;
+    this.rooms.set(key, r);
+    this.worldEnsureDay(r);
+    return r;
+  }
+
+  /** 每日 key：按北京时间 0 点刷新 */
+  worldDayKey(now) {
+    const d = new Date((now || Date.now()) + 8 * 3600 * 1000);
+    return d.toISOString().slice(0, 10);
+  }
+
+  /** 稳定 hash：同一天同一人拿到同样的悬赏 */
+  hashStr(str) {
+    let h = 2166136261;
+    const t = String(str);
+    for (let i = 0; i < t.length; i++) {
+      h ^= t.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  /** 每日刷新：榜单清空、每个人的悬赏重算、轮次归零 */
+  worldEnsureDay(room) {
+    const key = this.worldDayKey();
+    if (room.daily && room.daily.key === key) return;
+    const now = Date.now();
+    room.daily = {
+      key,
+      round: 0,
+      roundStartedAt: now,
+      roundEndsAt: now + (room.config.worldRoundSec || 300) * 1000,
+      board: new Map(),
+      seed: key,
+    };
+    for (const p of room.players.values()) {
+      p.dailyScore = 0;
+      p.catches = 0;
+      p.bounty = 100 + (this.hashStr(`${key}|${p.id}`) % 120);
+    }
+  }
+
+  /** 玩家进入世界大厅：立刻参与当前轮，给当日悬赏和短暂保护 */
+  worldEnter(room, p) {
+    this.worldEnsureDay(room);
+    const now = Date.now();
+    p.role = 'hider';
+    p.caught = false;
+    p.caughtAt = 0;
+    p.respawnAt = 0;
+    p.dailyScore = 0;
+    p.catches = 0;
+    p.bounty = 100 + (this.hashStr(`${room.daily.key}|${p.id}`) % 120);
+    p.graceUntil = now + (room.config.worldGraceSec || 10) * 1000;
+    p.roundStartedAt = room.daily.roundStartedAt;
+    p.score = 0;
+    p.tasksDone = 0;
+  }
+
+  /** 换一批鬼：按当日 seed + 轮次抽，所以每天不同、每轮也不同 */
+  worldRotate(room, now) {
+    const online = [...room.players.values()].filter((p) => p.online);
+    const round = (room.daily.round || 0) + 1;
+    room.daily.round = round;
+    room.daily.roundStartedAt = now;
+    room.daily.roundEndsAt = now + (room.config.worldRoundSec || 300) * 1000;
+    room.pendingCatch = null;
+    if (!online.length) return;
+
+    const k = Math.max(1, Math.min(4, Math.ceil(online.length / 6)));
+    const ranked = [...online].sort(
+      (a, b) => this.hashStr(`${room.daily.seed}|${round}|${a.id}`) - this.hashStr(`${room.daily.seed}|${round}|${b.id}`)
+    );
+    const ghostIds = new Set(ranked.slice(0, k).map((p) => p.id));
+    // 离线/历史遗留的人不能继续占着「鬼」的位置
+    for (const p of room.players.values()) {
+      if (!p.online && p.role === 'it') p.role = 'hider';
+    }
+    for (const p of online) {
+      const isGhost = ghostIds.has(p.id);
+      if (isGhost) p.role = 'it';
+      else if (p.role === 'it') p.role = 'hider';
+      p.graceUntil = now + 8 * 1000;
+      if (p.caught) { p.caught = false; p.caughtAt = 0; p.respawnAt = 0; }
+    }
+    const names = [...ghostIds].map((id) => (room.players.get(id) || {}).name).filter(Boolean).join('、');
+    room.touchEvent('worldround', `第 ${round} 轮开始，本轮鬼：${names}`);
+    this.broadcast(room);
+  }
+
+  /** 世界大厅心跳：每日刷新、轮次轮换、被抓自动回场（永不结算） */
+  worldTick(room) {
+    if (room.mode !== 'world') return;
+    const now = Date.now();
+    this.worldEnsureDay(room);
+    const online = [...room.players.values()].filter((p) => p.online);
+    const hasGhost = online.some((p) => p.role === 'it');
+    // 人够 2 个、或者场上没鬼、或者到换鬼时间 → 立刻换一批鬼
+    if (online.length >= 2 && (!hasGhost || now >= room.daily.roundEndsAt)) {
+      this.worldRotate(room, now);
+      return;
+    }
+    const respawn = (room.config.worldRespawnSec || 45) * 1000;
+    for (const p of room.players.values()) {
+      if (p.caught && !p.respawnAt) p.respawnAt = (p.caughtAt || now) + respawn;
+      if (p.caught && p.respawnAt && now >= p.respawnAt) {
+        p.caught = false;
+        p.caughtAt = 0;
+        p.respawnAt = 0;
+        p.graceUntil = now + (room.config.worldGraceSec || 10) * 1000;
+        room.touchEvent('worldrevive', `${p.name} 回场了（${Math.round(respawn / 1000)} 秒后自动复活）`);
+      }
+    }
+  }
+
   /** 世界大厅：公共房间，所有玩家都能进，无房主，人齐自动开局 */
   worldRoom() {
     let r = this.rooms.get('WORLD');
@@ -262,32 +412,7 @@ class GameManager {
   }
 
   /** 世界大厅的自动轮转：人数够就开局，打完停一会儿自动开下一局 */
-  worldTick(room) {
-    if (!room.isPublic) return;
-    const now = Date.now();
-    const online = [...room.players.values()].filter((p) => p.online);
 
-    if (room.phase === 'lobby') {
-      if (online.length >= 2) {
-        if (!room.worldCountdownAt) room.worldCountdownAt = now + 5000;
-        if (now >= room.worldCountdownAt) {
-          room.worldCountdownAt = 0;
-          this.startGame(room, {}, null);
-        }
-      } else {
-        room.worldCountdownAt = 0;
-      }
-      return;
-    }
-
-    if (room.phase === 'ended') {
-      if (!room.restartAt) room.restartAt = now + 20000;
-      if (now > room.restartAt) {
-        room.restartAt = 0;
-        this.resetRoom(room);
-      }
-    }
-  }
 
   /* ---- 阶段控制 ---- */
 
@@ -646,6 +771,13 @@ class GameManager {
       };
     }
 
+    if (target.graceUntil && now < target.graceUntil) {
+      return { error: `${target.name} 刚回场，还有 ${Math.ceil((target.graceUntil - now) / 1000)} 秒保护期` };
+    }
+    if (by.graceUntil && now < by.graceUntil) {
+      return { error: `你刚上岗，还有 ${Math.ceil((by.graceUntil - now) / 1000)} 秒保护期` };
+    }
+
     const d = haversine(by, target);
     if (d > room.config.catchRadius) {
       return { error: `相距 ${Math.round(d)} 米，必须贴到 ${room.config.catchRadius} 米以内才算抓到` };
@@ -710,6 +842,29 @@ class GameManager {
     target.caught = true;
     target.caughtAt = now;
     target.survivedMs = Math.max(0, now - (target.roundStartedAt || room.roundStartedAt || room.createdAt));
+
+    if (room.mode === 'world') {
+      this.worldEnsureDay(room);
+      const tb = target.bounty || 100;
+      const gain = Math.max(20, Math.round(tb * 0.6));
+      by.score = (by.score || 0) + gain;
+      by.dailyScore = (by.dailyScore || 0) + gain;
+      by.catches = (by.catches || 0) + 1;
+      target.respawnAt = now + (room.config.worldRespawnSec || 45) * 1000;
+      target.bounty = Math.max(50, Math.round(tb * 0.4));
+      target.dailyScore = Math.max(0, (target.dailyScore || 0) - 10);
+      room.daily.board.set(by.id, { id: by.id, name: by.name, score: by.dailyScore });
+      room.daily.board.set(target.id, { id: target.id, name: target.name, score: target.dailyScore });
+      room.pendingCatch = null;
+      room.touchEvent(
+        'catch',
+        `${by.name} 抓住 ${target.name}，悬赏 +${gain}（对方 ${room.config.worldRespawnSec} 秒后回场）`,
+        { byId: req.byId, targetId: req.targetId }
+      );
+      this.broadcast(room);
+      return { ok: true, accepted: true, distance: +(d.toFixed(1)), world: true, gain };
+    }
+
     by.score += 100;
     room.pendingCatch = null;
     room.touchEvent('catch', `${by.name} 抓住了 ${target.name}（相距 ${Math.round(d)} 米，双方已确认）`, {
@@ -826,6 +981,11 @@ class GameManager {
     const now = Date.now();
     for (const room of this.rooms.values()) {
       this.worldTick(room);
+      // 超过 2 分钟没上报过位置的人从房间清掉（世界大厅会长期挂着）
+      for (const p of [...room.players.values()]) {
+        if (!p.online && p.lastSeen && now - p.lastSeen > 120000) room.players.delete(p.id);
+        else if (!p.online && !p.lastSeen && now - (p.joinedAt || room.createdAt) > 120000) room.players.delete(p.id);
+      }
       if (room.calib && room.calib.active && now > room.calib.endsAt) this.finishCalib(room);
       if (room.pendingCatch && now > room.pendingCatch.expiresAt) {
         room.pendingCatch = null;
@@ -1040,6 +1200,20 @@ class GameManager {
       })),
       seed: room.seed,
       events: room.events.slice(-6),
+      world: room.mode === 'world'
+        ? {
+            dateKey: room.daily ? room.daily.key : null,
+            round: room.daily ? room.daily.round : 0,
+            roundEndsAt: room.daily ? room.daily.roundEndsAt : 0,
+            board: room.daily
+              ? [...room.daily.board.values()].sort((a, b) => b.score - a.score).slice(0, 10)
+              : [],
+            myScore: viewer ? (viewer.dailyScore || 0) : 0,
+            myBounty: viewer ? (viewer.bounty || 0) : 0,
+            respawnIn: viewer && viewer.caught && viewer.respawnAt ? Math.max(0, viewer.respawnAt - now) : 0,
+            graceIn: viewer && viewer.graceUntil ? Math.max(0, viewer.graceUntil - now) : 0,
+          }
+        : null,
       voice: [...(room.voice || [])],
       nearby: viewer && viewer.lat != null
         ? [...room.players.values()].filter(
