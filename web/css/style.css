@@ -141,7 +141,7 @@ body {
 
 .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
 .set-row { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-dim); }
-.set-row .select { padding: 10px; font-size: 14px; }
+.set-row .select, .set-row .set-num { padding: 10px; font-size: 14px; width: 100%; }
 
 /* ---------------------------------------------------- HUD */
 

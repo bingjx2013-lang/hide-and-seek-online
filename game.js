@@ -31,6 +31,9 @@ const DEFAULT_CONFIG = {
   radar: 'fuzzy',      // 鬼的雷达强度：exact 精确 / fuzzy 模糊 / off 关闭
   areaRadius: 1200,    // 活动半径（米），0 表示不限
   allowGhostMove: false, // 躲藏阶段鬼是否允许移动（默认不允许）
+  ghostCount: 1,       // 鬼的数量（1~4），猫 = 其余在线玩家
+  maxPlayers: 12,      // 房间人数上限（含鬼），2~20
+  calibSeconds: 15,    // 集合校准窗口（秒）
 };
 
 const RADAR_REFRESH_MS = { exact: 3000, fuzzy: 12000, off: 60000 };
@@ -113,6 +116,17 @@ function clampConfig(partial, base) {
   if (partial.areaRadius != null) out.areaRadius = num(partial.areaRadius, 0, 20000, base.areaRadius);
   if (partial.radar && ['exact', 'fuzzy', 'off'].includes(partial.radar)) out.radar = partial.radar;
   if (typeof partial.allowGhostMove === 'boolean') out.allowGhostMove = partial.allowGhostMove;
+  // —— 可自定义的高级参数 ——
+  if (partial.ghostCount != null) out.ghostCount = num(partial.ghostCount, 1, 4, base.ghostCount);
+  if (partial.maxPlayers != null) out.maxPlayers = num(partial.maxPlayers, 2, 20, base.maxPlayers);
+  if (partial.minAccuracy != null) out.minAccuracy = num(partial.minAccuracy, 5, 60, base.minAccuracy);
+  if (partial.confirmWindowMs != null) out.confirmWindowMs = num(partial.confirmWindowMs, 5000, 60000, base.confirmWindowMs);
+  if (partial.taskRadius != null) out.taskRadius = num(partial.taskRadius, 10, 100, base.taskRadius);
+  if (partial.calibSeconds != null) out.calibSeconds = num(partial.calibSeconds, 8, 30, base.calibSeconds);
+  if (partial.catchGrace != null) {
+    const g = Number(partial.catchGrace);
+    if (Number.isFinite(g)) out.catchGrace = Math.max(1, Math.min(2.5, Math.round(g * 10) / 10));
+  }
   return out;
 }
 
@@ -185,6 +199,11 @@ class Room {
   ghost() {
     return [...this.players.values()].find((p) => p.role === 'it') || null;
   }
+
+  /** 多鬼模式：所有「鬼」 */
+  ghosts() {
+    return [...this.players.values()].filter((p) => p.role === 'it');
+  }
 }
 
 /* --------------------------------------------------------------- 游戏管理 */
@@ -252,12 +271,13 @@ class GameManager {
       players.find((p) => p.lat != null) || null;
     room.seed = anchor ? { lat: anchor.lat, lng: anchor.lng } : { lat: 39.9042, lng: 116.4074 };
 
-    // 抽签：指定 or 随机
-    let it;
-    if (ghostId && room.players.has(ghostId)) {
-      it = room.players.get(ghostId);
-    } else {
-      it = players[Math.floor(Math.random() * players.length)];
+    // 抽签：指定鬼优先，其余按 ghostCount 随机补足（至少留 1 只猫）
+    const want = Math.max(1, Math.min(room.config.ghostCount || 1, players.length - 1));
+    const ghosts = [];
+    if (ghostId && room.players.has(ghostId)) ghosts.push(room.players.get(ghostId));
+    const pool = players.filter((p) => !ghosts.includes(p));
+    while (ghosts.length < want && pool.length) {
+      ghosts.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
     }
     for (const p of players) {
       p.role = 'hider';
@@ -270,7 +290,7 @@ class GameManager {
       p.hideCooldownUntil = 0;
       p.roundStartedAt = room.roundStartedAt;
     }
-    it.role = 'it';
+    for (const g of ghosts) g.role = 'it';
 
     // 生成任务点（只有猫能打卡得分）
     room.taskPoints = [];
@@ -283,11 +303,16 @@ class GameManager {
 
     room.phase = 'hiding';
     room.phaseEndsAt = Date.now() + room.config.hideSeconds * 1000;
-    room.touchEvent('phase', `游戏开始！${it.name} 是「鬼」，全体闭眼，${room.config.hideSeconds} 秒后开始搜寻`);
+    const ghostNames = ghosts.map((g) => g.name).join('、');
+    const hiderCount = players.length - ghosts.length;
+    room.touchEvent(
+      'phase',
+      `游戏开始！${ghostNames} 是「鬼」（${ghosts.length} 鬼 ${hiderCount} 猫），全体闭眼，${room.config.hideSeconds} 秒后开始搜寻`
+    );
     this.schedulePhase(room);
     this.broadcast(room);
     this.refineTasks(room);   // 异步按实地情况校正点位（水面等不合理位置会被重新挑）
-    return { ok: true, ghostId: it.id };
+    return { ok: true, ghostId: ghosts[0] ? ghosts[0].id : null, ghostIds: ghosts.map((g) => g.id) };
   }
 
   /**
@@ -414,24 +439,28 @@ class GameManager {
     room.sniffTimer = setTimeout(() => {
       room.sniffTimer = null;
       if (room.phase !== 'seeking') return;
-      const ghost = room.ghost();
-      if (!ghost) return;
+      const ghosts = room.ghosts();
+      if (!ghosts.length) return;
       const now = Date.now();
-      let best = null;
-      for (const p of room.players.values()) {
-        if (p.role !== 'hider' || p.caught) continue;
-        if (p.lat == null || !p.online) continue;
-        if (p.hiddenUntil && p.hiddenUntil > now) continue; // 屏息中的猫闻不到
-        const d = haversine(ghost, p);
-        if (!best || d < best.d) best = { p, d };
+      room.sniffBy = room.sniffBy || {};
+      for (const ghost of ghosts) {
+        let best = null;
+        for (const p of room.players.values()) {
+          if (p.role !== 'hider' || p.caught) continue;
+          if (p.lat == null || !p.online) continue;
+          if (p.hiddenUntil && p.hiddenUntil > now) continue; // 屏息中的猫闻不到
+          const d = haversine(ghost, p);
+          if (!best || d < best.d) best = { p, d };
+        }
+        if (best) {
+          const dir = bearingName(ghost, best.p);
+          const bucket = Math.max(50, Math.round(best.d / 50) * 50);
+          room.sniffBy[ghost.id] = { dir, distance: bucket, targetId: best.p.id, at: now };
+        } else {
+          room.sniffBy[ghost.id] = { dir: null, distance: null, at: now };
+        }
       }
-      if (best) {
-        const dir = bearingName(ghost, best.p);
-        const bucket = Math.max(50, Math.round(best.d / 50) * 50);
-        room.sniff = { dir, distance: bucket, targetId: best.p.id, at: now };
-      } else {
-        room.sniff = { dir: null, distance: null, at: now };
-      }
+      room.sniff = room.sniffBy[ghosts[0].id] || null;
       this.broadcast(room);
       this.scheduleSniff(room);
     }, every * 1000);
@@ -439,8 +468,7 @@ class GameManager {
 
   endGame(room, reason) {
     console.log(`[phase] 房间 ${room.code} 结算，原因 ${reason}`);
-    if (!room.ghost() && reason !== 'timeup') reason = 'ghostgone';
-    if (room.timer) {
+    if (!room.ghost() && reason !== 'timeup') reason = 'ghostgone';    if (room.timer) {
       clearTimeout(room.timer);
       room.timer = null;
     }
@@ -481,6 +509,7 @@ class GameManager {
       config: room.config,
       rankings,
       ghost: rankings.find((r) => r.role === 'it') || null,
+      ghosts: rankings.filter((r) => r.role === 'it'),
       caughtCount: rankings.filter((r) => r.role === 'hider' && r.caught).length,
       hiderCount: rankings.filter((r) => r.role === 'hider').length,
     };
@@ -530,8 +559,8 @@ class GameManager {
       if (p.accSamples.length > 8) p.accSamples.shift();
     }
 
-    // 校准窗口内收集样本（精度太差的不参与，免得污染基准）
-    if (room.calib && room.calib.active && p.acc != null && p.acc <= 30) {
+    // 校准窗口内收集样本（精度差于 60 米的明显不可信，直接不参与；好的机器权重更高）
+    if (room.calib && room.calib.active && p.acc != null && p.acc <= 60) {
       const arr = room.calib.samples.get(playerId) || [];
       arr.push({ lat: p.lat, lng: p.lng, acc: p.acc, t: Date.now() });
       if (arr.length > 400) arr.shift();
@@ -658,7 +687,8 @@ class GameManager {
   startCalib(room, byId, seconds) {
     if (room.hostId !== byId) return { error: '只有房主可以发起定位校准' };
     if (room.phase === 'ended') return { error: '本局已经结束了' };
-    const sec = Math.min(30, Math.max(6, Math.round(Number(seconds) || 12)));
+    const def = (room.config && room.config.calibSeconds) || 15;
+    const sec = Math.min(30, Math.max(8, Math.round(Number(seconds) || def)));
     room.calib = {
       active: true,
       startedAt: Date.now(),
@@ -689,30 +719,52 @@ class GameManager {
     }
 
     if (per.size < 2) {
-      c.result = { ok: false, at: Date.now(), reason: '参与校准的设备不足 2 台', applied: [] };
-      room.touchEvent('calibfail', '校准失败：至少需要 2 台手机同时在校准');
+      const online = [...room.players.values()].filter((p) => p.online).length;
+      const withPos = [...room.players.values()].filter((p) => p.lat != null).length;
+      let reason = `参与校准的设备不足 2 台（在线 ${online} 人，有定位 ${withPos} 人，采集到 ${per.size} 台）`;
+      if (online >= 2 && withPos < 2) reason += '：请检查手机的定位权限是否给到「始终允许」，并到空旷处等 10 秒';
+      else if (withPos >= 2) reason += '：定位精度都差于 60 米，请走到空旷处重新校准';
+      c.result = { ok: false, at: Date.now(), reason, applied: [], devices: [], collectors: [...c.samples.keys()] };
+      room.touchEvent('calibfail', '校准失败：' + reason);
       this.broadcast(room);
       return;
     }
 
-    const cLat = medianOf([...per.values()].map((v) => v.lat));
-    const cLng = medianOf([...per.values()].map((v) => v.lng));
+    // 基准 = 全场最准的那台设备的读数（用户要求：用最准的手机当基准）
+    const ranked = [...per.entries()].sort((a, b) => a[1].acc - b[1].acc);
+    const anchorPid = ranked[0][0];
+    const anchorV = ranked[0][1];
+    const cLat = anchorV.lat;
+    const cLng = anchorV.lng;
     const applied = [];
     for (const [pid, v] of per) {
       const p = room.players.get(pid);
       const meters = haversine({ lat: cLat, lng: cLng }, { lat: v.lat, lng: v.lng });
-      if (meters > 40) {
-        applied.push({ pid, name: p.name, skipped: true, meters: Math.round(meters) });
+      if (meters > 60) {
+        applied.push({ pid, name: p.name, skipped: true, meters: Math.round(meters), acc: v.acc });
         continue;
       }
-      p.calibOffset = { lat: v.lat - cLat, lng: v.lng - cLng };
+      if (pid === anchorPid) {
+        p.calibOffset = { lat: 0, lng: 0 };
+      } else {
+        p.calibOffset = { lat: v.lat - cLat, lng: v.lng - cLng };
+      }
       p.calibAt = Date.now();
-      applied.push({ pid, name: p.name, meters: +meters.toFixed(1), acc: v.acc, n: v.n });
+      applied.push({ pid, name: p.name, meters: +meters.toFixed(1), acc: v.acc, n: v.n, anchor: pid === anchorPid });
     }
 
     const okCount = applied.filter((a) => !a.skipped).length;
-    c.result = { ok: true, at: Date.now(), applied, anchor: this.bestDevice(room) };
-    room.touchEvent('calibok', `定位校准完成：${okCount} 台设备已对齐（基准取自最准的那台）`);
+    c.result = {
+      ok: true,
+      at: Date.now(),
+      applied,
+      anchor: { name: ranked[0][1] ? room.players.get(anchorPid).name : null, acc: anchorV.acc, pid: anchorPid },
+      skipped: applied.filter((a) => a.skipped).length,
+    };
+    room.touchEvent(
+      'calibok',
+      `定位校准完成：以「${room.players.get(anchorPid).name}」为基准（精度 ${anchorV.acc} 米），${okCount - 1} 台设备已对齐`
+    );
     this.broadcast(room);
   }
 
@@ -922,6 +974,8 @@ class GameManager {
         myOffset: viewer && viewer.calibOffset
           ? Math.round(Math.hypot(viewer.calibOffset.lat * 111320, viewer.calibOffset.lng * 111320 * Math.cos((viewer.lat || 0) * Math.PI / 180)))
           : null,
+        collecting: room.calib && room.calib.active ? room.calib.samples.size : 0,
+        online: [...room.players.values()].filter((p) => p.online).length,
       },
       code: room.code,
       phase: room.phase,
@@ -942,7 +996,9 @@ class GameManager {
       })),
       seed: room.seed,
       events: room.events.slice(-6),
-      sniff: viewer && viewer.role === 'it' ? room.sniff : null,
+      sniff: viewer && viewer.role === 'it'
+        ? ((room.sniffBy && room.sniffBy[viewer.id]) || room.sniff)
+        : null,
       result: room.result,
       youAre: viewer ? viewer.role : null,
       pendingCatch: room.pendingCatch

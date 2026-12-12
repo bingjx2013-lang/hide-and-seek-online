@@ -237,7 +237,11 @@
     if (cal) {
       if (cal.active) {
         const left = Math.max(0, Math.ceil((cal.endsAt - Date.now()) / 1000));
-        if (left > 0) gpsWarn(`定位校准中：所有人站到一起别动 · 剩余 ${left} 秒`);
+        const got = cal.collecting || 0;
+        const on = cal.online || 0;
+        if (left > 0) {
+          gpsWarn(`定位校准中：所有人站到一起别动 · 剩 ${left} 秒 · 已收到 ${got}/${on} 台手机定位`);
+        }
       } else if (S.calibWasActive) {
         gpsWarn(null);
       }
@@ -249,14 +253,19 @@
           let txt = '定位校准完成';
           if (mine) {
             txt = mine.skipped
-              ? `你的偏差超过 40 米（约 ${mine.meters} 米），这次没校准成功，建议重开 GPS 再来`
-              : `你的系统偏差 ${mine.meters} 米已扣除，位置和抓捕判定都更准了`;
+              ? `你的偏差太大（约 ${mine.meters} 米），这次没参与对齐，请到空旷处再来一次`
+              : mine.meters < 1
+                ? `你这台就是基准设备（精度 ${mine.acc} 米），坐标不动，其他手机已向你看齐`
+                : `你的系统偏差 ${mine.meters} 米已扣除，位置和抓捕判定都更准了`;
           }
+          const anchorName = cal.result.anchor && cal.result.anchor.name;
+          if (anchorName) txt += `（基准：${anchorName}）`;
           toast(txt, 'ok');
           Feedback.speak('定位校准完成');
           Feedback.vibrate([120, 80, 120]);
         } else {
           toast('校准失败：' + (cal.result.reason || '未知原因'), 'warn');
+          Feedback.speak('定位校准失败，请所有人站到一起再试一次');
         }
       }
     }
@@ -824,17 +833,75 @@
     go();
   });
 
+  /* ---- 房间参数：全部可自定义，并记住上次的设置 ---- */
+
+  const CFG_KEY = 'hs_cfg';
+
+  function updateRolesHint() {
+    const g = Math.max(1, Math.round(Number($('#set-ghost-count').value) || 1));
+    const max = Math.max(2, Math.round(Number($('#set-max').value) || 12));
+    const hint = $('#set-roles-hint');
+    if (hint) hint.textContent = `当前设置：鬼 ${g} 人，猫 = 其余在线玩家（房间上限 ${max} 人）`;
+  }
+
+  function saveSettings(cfg) {
+    try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) {}
+  }
+
+  function applySavedSettings() {
+    let c = {};
+    try { c = JSON.parse(localStorage.getItem(CFG_KEY) || '{}') || {}; } catch (e) { c = {}; }
+    const setv = (id, v) => {
+      const el = $(id);
+      if (el && v != null && Number.isFinite(Number(v))) el.value = v;
+    };
+    setv('#set-hide', c.hideSeconds);
+    setv('#set-seek', c.seekSeconds ? Math.round((c.seekSeconds / 60) * 10) / 10 : undefined);
+    setv('#set-catch', c.catchRadius);
+    setv('#set-acc', c.minAccuracy);
+    setv('#set-ghost-count', c.ghostCount);
+    setv('#set-max', c.maxPlayers);
+    setv('#set-task', c.taskCount);
+    setv('#set-extra', c.extraTaskEvery);
+    setv('#set-sniff', c.sniffEvery);
+    setv('#set-confirm', c.confirmWindowMs ? Math.round(c.confirmWindowMs / 1000) : undefined);
+    setv('#set-area', c.areaRadius);
+    setv('#set-calib-sec', c.calibSeconds);
+    if ($('#set-radar') && c.radar) $('#set-radar').value = c.radar;
+    if ($('#set-move') && typeof c.allowGhostMove === 'boolean') $('#set-move').checked = c.allowGhostMove;
+    updateRolesHint();
+  }
+
+  ['#set-ghost-count', '#set-max'].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener('input', updateRolesHint);
+  });
+
   $('#btn-start').addEventListener('click', () => {
     Feedback.unlock();
+    const num = (id, min, max, dflt) => {
+      const v = Number($(id).value);
+      if (!Number.isFinite(v)) return dflt;
+      return Math.max(min, Math.min(max, v));
+    };
     const cfg = {
-      hideSeconds: +$('#set-hide').value,
-      seekSeconds: +$('#set-seek').value,
-      catchRadius: +$('#set-catch').value || 8,   // 兜底：选项异常时回到推荐的 8 米
+      hideSeconds: Math.round(num('#set-hide', 15, 600, 90)),
+      seekSeconds: Math.round(num('#set-seek', 1, 60, 10) * 60),
+      catchRadius: Math.round(num('#set-catch', 3, 30, 8)),
+      minAccuracy: Math.round(num('#set-acc', 5, 60, 20)),
+      ghostCount: Math.round(num('#set-ghost-count', 1, 4, 1)),
+      maxPlayers: Math.round(num('#set-max', 2, 20, 12)),
+      taskCount: Math.round(num('#set-task', 0, 8, 3)),
+      extraTaskEvery: Math.round(num('#set-extra', 0, 600, 90)),
+      sniffEvery: Math.round(num('#set-sniff', 0, 300, 60)),
+      confirmWindowMs: Math.round(num('#set-confirm', 5, 60, 10) * 1000),
+      areaRadius: Math.round(num('#set-area', 0, 20000, 1200)),
+      calibSeconds: Math.round(num('#set-calib-sec', 8, 30, 15)),
       radar: $('#set-radar').value,
-      taskCount: +$('#set-task').value,
-      sniffEvery: Number.isFinite(+$('#set-sniff').value) ? +$('#set-sniff').value : 60,
+      allowGhostMove: !!($('#set-move') && $('#set-move').checked),
     };
     const ghostId = $('#set-ghost').value || undefined;
+    saveSettings(cfg);
     Net.send({ t: 'start', config: cfg, ghostId });
   });
 
@@ -1197,6 +1264,16 @@
       try { Feedback.unlock(); } catch (e) {}
       Feedback.beep('task');
       Feedback.speak('语音测试：躲猫猫，搜寻开始，剩余时间两分钟', { force: true });
+      let info = null;
+      try { if (window.HS && window.HS.ttsInfo) info = window.HS.ttsInfo(); } catch (e) {}
+      if (info) {
+        try {
+          const o = JSON.parse(info);
+          if (o.ready) toast(`语音引擎正常（${o.engine || '系统默认'}）`, 'good');
+          else if (o.engineCount > 0) toast('检测到语音引擎但中文包不可用，请在系统设置里安装「中文（中国）」语音数据', 'warn');
+          else toast('这台手机没有语音引擎，已改用提示音 + 震动提醒', 'warn');
+        } catch (e) { toast('语音引擎信息：' + info); }
+      }
     };
     const tvb = $('#btn-test-vibrate');
     if (tvb) tvb.onclick = () => {
@@ -1206,10 +1283,15 @@
 
     const btnCalib = $('#btn-calib');
     if (btnCalib) btnCalib.onclick = () => {
-      Net.send({ t: 'calib', seconds: 12 });
-      toast('已请求校准：所有人走到一起站好别动，12 秒后自动完成');
+      const el = $('#set-calib-sec');
+      const sec = Math.max(8, Math.min(30, Math.round(Number(el && el.value) || 15)));
+      Net.send({ t: 'calib', seconds: sec });
+      toast(`已发起校准：所有人站到一起别动 ${sec} 秒，屏幕上方会显示已收到几台手机的定位`);
+      Feedback.speak('开始定位校准，请所有人站到一起，不要走动', { force: true });
+      Feedback.vibrate([80, 60, 80]);
     };
 
+    applySavedSettings();
     startGeo();
     Net.connect();
 

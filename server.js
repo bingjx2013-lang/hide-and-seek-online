@@ -265,7 +265,8 @@ function joinRoom(ws, conn, msg) {
   let player = room.players.get(id);
 
   if (!player) {
-    if (room.players.size >= 12) return err(ws, '房间已满（最多 12 人）');
+    const cap = (room.config && room.config.maxPlayers) || 12;
+    if (room.players.size >= cap) return err(ws, `房间已满（上限 ${cap} 人，房主可在设置里调）`);
     player = room.addPlayer(id, msg.name);
   } else {
     player.online = true;

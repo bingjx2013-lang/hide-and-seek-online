@@ -125,11 +125,11 @@ const Feedback = (() => {
     );
   }
 
-  // 安卓 WebView 里没有 speechSynthesis，必须走原生 TTS 桥
+  // 安卓 WebView 里没有 speechSynthesis，必须走原生 TTS 桥。
+  // 原生侧若还在初始化会排队等待，这里不要因为 ttsReady=false 就提前放弃。
   function nativeSpeak(text) {
     try {
       if (!window.HS || typeof window.HS.speak !== 'function') return false;
-      if (window.HS.ttsReady && window.HS.ttsReady() === false) return false;
       return window.HS.speak(text) === true;
     } catch (e) { return false; }
   }

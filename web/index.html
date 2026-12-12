@@ -77,35 +77,43 @@
 
       <div id="host-panel" class="card hidden">
         <div class="card-head"><h3>房间设置（房主）</h3></div>
+        <p class="hint" style="margin:0 0 10px">所有数字都能自己填，填完点「开始游戏」生效；下次开房会自动记住。</p>
         <div class="settings-grid">
-          <label class="set-row"><span>躲藏准备</span>
-            <select id="set-hide" class="select">
-              <option value="30">30 秒</option><option value="60">60 秒</option><option value="90" selected>90 秒</option>
-              <option value="120">120 秒</option><option value="180">180 秒</option>
-            </select>
+          <label class="set-row"><span>躲藏准备（秒）</span>
+            <input id="set-hide" class="input set-num" type="number" min="15" max="600" step="5" value="90">
           </label>
-          <label class="set-row"><span>搜寻时间</span>
-            <select id="set-seek" class="select">
-              <option value="60">1 分钟（快速局）</option><option value="300" selected>5 分钟</option><option value="600">10 分钟</option>
-              <option value="900">15 分钟</option><option value="1200">20 分钟</option>
-            </select>
+          <label class="set-row"><span>搜寻时间（分钟）</span>
+            <input id="set-seek" class="input set-num" type="number" min="1" max="60" step="0.5" value="10">
           </label>
-          <label class="set-row"><span>抓捕距离</span>
-            <select id="set-catch" class="select">
-              <option value="3">3 米（贴身，误差大时抓不到）</option>
-              <option value="5">5 米（硬核）</option>
-              <option value="8" selected>8 米（推荐）</option>
-              <option value="15">15 米（宽松）</option>
-              <option value="25">25 米（很宽松）</option>
-            </select>
+          <label class="set-row"><span>抓捕距离（米）</span>
+            <input id="set-catch" class="input set-num" type="number" min="3" max="30" step="1" value="8">
           </label>
-          <label class="set-row"><span>鬼的嗅探</span>
-            <select id="set-sniff" class="select">
-              <option value="0">关闭</option>
-              <option value="30">每 30 秒嗅一次</option>
-              <option value="60" selected>每 60 秒嗅一次</option>
-              <option value="120">每 2 分钟嗅一次</option>
-            </select>
+          <label class="set-row"><span>定位精度门槛（米）</span>
+            <input id="set-acc" class="input set-num" type="number" min="5" max="60" step="1" value="20">
+          </label>
+          <label class="set-row"><span>鬼的数量</span>
+            <input id="set-ghost-count" class="input set-num" type="number" min="1" max="4" step="1" value="1">
+          </label>
+          <label class="set-row"><span>房间人数上限</span>
+            <input id="set-max" class="input set-num" type="number" min="2" max="20" step="1" value="12">
+          </label>
+          <label class="set-row"><span>任务点数量</span>
+            <input id="set-task" class="input set-num" type="number" min="0" max="8" step="1" value="3">
+          </label>
+          <label class="set-row"><span>补任务间隔（秒）</span>
+            <input id="set-extra" class="input set-num" type="number" min="0" max="600" step="10" value="90">
+          </label>
+          <label class="set-row"><span>鬼的嗅探间隔（秒）</span>
+            <input id="set-sniff" class="input set-num" type="number" min="0" max="300" step="10" value="60">
+          </label>
+          <label class="set-row"><span>确认抓捕窗口（秒）</span>
+            <input id="set-confirm" class="input set-num" type="number" min="5" max="60" step="1" value="10">
+          </label>
+          <label class="set-row"><span>活动半径（米，0=不限）</span>
+            <input id="set-area" class="input set-num" type="number" min="0" max="20000" step="100" value="1200">
+          </label>
+          <label class="set-row"><span>校准时长（秒）</span>
+            <input id="set-calib-sec" class="input set-num" type="number" min="8" max="30" step="1" value="15">
           </label>
           <label class="set-row"><span>鬼的雷达</span>
             <select id="set-radar" class="select">
@@ -114,21 +122,20 @@
               <option value="off">关闭（纯靠眼力）</option>
             </select>
           </label>
-          <label class="set-row"><span>任务点</span>
-            <select id="set-task" class="select">
-              <option value="0">不生成</option><option value="2">2 个</option>
-              <option value="3" selected>3 个</option><option value="5">5 个</option>
-            </select>
-          </label>
-          <label class="set-row"><span>指定「鬼」</span>
+          <label class="set-row"><span>指定第一个鬼</span>
             <select id="set-ghost" class="select"><option value="">随机抽签</option></select>
           </label>
+          <label class="set-row" style="flex-direction:row;align-items:center;gap:8px;grid-column:1/-1">
+            <input id="set-move" type="checkbox" style="width:18px;height:18px;accent-color:#22c55e">
+            <span>躲藏准备阶段鬼也可以走动（默认不允许）</span>
+          </label>
+          <p class="hint" id="set-roles-hint" style="grid-column:1/-1;margin:0">当前回合：鬼 1 人，猫 = 其余在线玩家。</p>
           <div class="test-row">
             <button id="btn-test-voice" class="btn btn-ghost btn-sm">🔊 我听不到语音？（点我试）</button>
             <button id="btn-test-vibrate" class="btn btn-ghost btn-sm">📳 试震动</button>
           </div>
           <button id="btn-calib" class="btn btn-ghost calib-btn">📐 集合校准定位（所有人走到一起再点）</button>
-          <p class="hint" style="margin-top:6px">各手机 GPS 会有 5~40 米固定偏差。点这个按钮后所有人站到一起别动 12 秒，系统会用最准的那台当基准，把其他人的偏差扣掉；之后显示和抓捕判定都会更一致。</p>
+          <p class="hint" style="margin-top:6px">各手机 GPS 会有 5~40 米固定偏差。点这个按钮后所有人站到一起别动 15 秒，系统会自动挑出定位最准的那台手机当基准，把其他手机的偏差扣掉；之后显示与抓捕判定都会更一致。</p>
         </div>
         <button id="btn-start" class="btn btn-primary btn-lg">开始游戏</button>
       </div>
