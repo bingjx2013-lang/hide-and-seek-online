@@ -15,12 +15,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: 拉取最新代码包并覆盖
         run: |
-          curl -fsSL -o /tmp/src.zip "https://aka.doubaocdn.com/s/AE1EHVojdl"
+          curl -fsSL -o /tmp/src.zip "https://aka.doubaocdn.com/s/ONrcLUuqDY"
           unzip -o /tmp/src.zip -d .
       - name: 提交
         run: |
           git config user.name "sync-bot"
           git config user.email "sync-bot@users.noreply.github.com"
           git add -A
-          git commit -m "sync-web: 修复静态目录探测 + 多设备定位校准" || echo nothing
+          git commit -m "sync-web: 校准逻辑完整版" || echo nothing
           git push
