@@ -52,11 +52,16 @@
         <button id="btn-join" class="btn btn-ghost">加入</button>
       </div>
 
+      <button id="btn-world" class="btn btn-world btn-lg">🌍 进世界大厅（所有人可进）</button>
+      <p id="world-hint" class="hint">世界大厅是公共场：陌生人也能进，人够了自动开局，玩完自动回到大厅</p>
+
       <div class="home-links">
         <button class="link-btn" data-open="rules">玩法说明</button>
         <button class="link-btn" data-open="history">历史战绩</button>
         <button class="link-btn" data-open="settings">设置</button>
+        <button id="btn-check-update" class="link-btn">检查更新 <span id="ver-tag">v?</span></button>
       </div>
+      <p id="app-version" class="hint"></p>
       <p id="home-hint" class="hint">户外使用：打开定位，和小伙伴各自用自己的手机加入同一房间</p>
     </div>
   </section>
@@ -168,6 +173,23 @@
       </div>
     </div>
 
+    <div id="voice-dock" class="voice-dock hidden">
+      <button id="btn-voice" class="voice-btn">🎙</button>
+      <button id="btn-mute" class="voice-btn muted hidden">🔇</button>
+      <span id="voice-status" class="voice-status">未开麦</span>
+      <span id="voice-talkers" class="voice-talkers"></span>
+    <div id="voice-panel" class="voice-panel hidden">
+      <label class="set-row"><span>降噪模式</span>
+        <select id="voice-level" class="select">
+          <option value="strong" selected>强力（推荐：多人开麦也不吵）</option>
+          <option value="system">系统降噪</option>
+          <option value="off">关闭</option>
+        </select>
+      </label>
+      <p class="hint" id="voice-hint">同一房间的人才连麦；声音点对点传输，不经服务器。最多 8 人同麦。</p>
+    </div>
+    </div>
+
     <div id="gps-warn" class="gps-warn hidden"></div>
   </section>
 
@@ -208,6 +230,7 @@
 <script src="./vendor/leaflet.js"></script>
 <script src="./js/feedback.js"></script>
 <script src="./js/net.js"></script>
+<script src="./js/voice.js"></script>
 <script src="./js/map.js"></script>
 <script src="./js/app.js"></script>
 </body>

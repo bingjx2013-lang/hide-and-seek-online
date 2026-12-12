@@ -19,6 +19,7 @@ const { GameManager, haversine } = require('./game');
 const WEB_DIR = fs.existsSync(path.join(__dirname, 'web'))
   ? path.join(__dirname, 'web')
   : path.join(__dirname, '..', 'web');
+const WEB_VERSION = 'v8-voice-world';
 const PORT = Number(process.env.PORT || 8080);
 // 兜底：某些云平台构建时漏掉 web/ 目录，此时从 CDN 直接拉取静态文件
 const REMOTE_SOURCES = [
@@ -136,7 +137,7 @@ function handler(req, res) {
       'Cache-Control': 'no-store',
     });
     res.end(JSON.stringify({
-      version: 'v6-tts-geo',
+      version: WEB_VERSION,
       node: process.version,
       cwd: process.cwd(),
       webDir: WEB_DIR,
@@ -144,6 +145,39 @@ function handler(req, res) {
       indexExists: fs.existsSync(idx),
       remoteSources: REMOTE_SOURCES,
     }));
+    return;
+  }
+
+  if (pathname === '/api/version') {
+    let apk = null;
+    try {
+      apk = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'apk.json'), 'utf8'));
+    } catch (e) { apk = null; }
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store',
+    });
+    res.end(JSON.stringify({ web: WEB_VERSION, apk, now: Date.now() }));
+    return;
+  }
+
+  // 安卓安装包下载（应用内更新用）
+  if (pathname === '/download/hide-and-seek.apk') {
+    const f = path.join(__dirname, 'public', 'hide-and-seek.apk');
+    if (!fs.existsSync(f)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('APK 还没上传到服务器');
+      return;
+    }
+    const st = fs.statSync(f);
+    res.writeHead(200, {
+      'Content-Type': 'application/vnd.android.package-archive',
+      'Content-Length': st.size,
+      'Content-Disposition': 'attachment; filename="hide-and-seek.apk"',
+      'Cache-Control': 'no-store',
+    });
+    fs.createReadStream(f).pipe(res);
     return;
   }
 
@@ -303,9 +337,32 @@ wss.on('connection', (ws, req) => {
     const room = conn.roomCode ? game.getRoom(conn.roomCode) : null;
 
     switch (msg.t) {
+      /* ---- 语音：只做信令转发，音频走 WebRTC 点对点 ---- */
+      case 'voice': {
+        if (!room) return err(ws, '先进入房间才能开麦');
+        if (!room.voice) room.voice = new Set();
+        if (msg.on) room.voice.add(id);
+        else room.voice.delete(id);
+        broadcastRoom(room);
+        break;
+      }
+
+      case 'signal': {
+        const target = msg.to && conns.get(msg.to);
+        if (!target || !target.ws) return;
+        send(target.ws, { t: 'signal', from: id, payload: msg.payload });
+        break;
+      }
+
       case 'ping':
         send(ws, { t: 'pong', ts: msg.ts, serverNow: Date.now() });
         break;
+
+      case 'world': {
+        game.worldRoom();
+        joinRoom(ws, conn, { code: 'WORLD', name: msg.name });
+        break;
+      }
 
       case 'create': {
         if (conn.roomCode) game.removePlayer(game.getRoom(conn.roomCode), id);

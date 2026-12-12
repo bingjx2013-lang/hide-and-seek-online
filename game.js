@@ -246,6 +246,49 @@ class GameManager {
     return this.rooms.get(String(code || '').trim()) || null;
   }
 
+  /** 世界大厅：公共房间，所有玩家都能进，无房主，人齐自动开局 */
+  worldRoom() {
+    let r = this.rooms.get('WORLD');
+    if (r) return r;
+    r = this.createRoom('__world__', '世界大厅');
+    this.rooms.delete(r.code);
+    r.code = 'WORLD';
+    r.isPublic = true;
+    r.hostId = '__world__';
+    r.players.delete('__world__');
+    r.config.maxPlayers = 30;
+    this.rooms.set('WORLD', r);
+    return r;
+  }
+
+  /** 世界大厅的自动轮转：人数够就开局，打完停一会儿自动开下一局 */
+  worldTick(room) {
+    if (!room.isPublic) return;
+    const now = Date.now();
+    const online = [...room.players.values()].filter((p) => p.online);
+
+    if (room.phase === 'lobby') {
+      if (online.length >= 2) {
+        if (!room.worldCountdownAt) room.worldCountdownAt = now + 5000;
+        if (now >= room.worldCountdownAt) {
+          room.worldCountdownAt = 0;
+          this.startGame(room, {}, null);
+        }
+      } else {
+        room.worldCountdownAt = 0;
+      }
+      return;
+    }
+
+    if (room.phase === 'ended') {
+      if (!room.restartAt) room.restartAt = now + 20000;
+      if (now > room.restartAt) {
+        room.restartAt = 0;
+        this.resetRoom(room);
+      }
+    }
+  }
+
   /* ---- 阶段控制 ---- */
 
   startGame(room, configPatch, ghostId) {
@@ -782,6 +825,7 @@ class GameManager {
   sweepPending() {
     const now = Date.now();
     for (const room of this.rooms.values()) {
+      this.worldTick(room);
       if (room.calib && room.calib.active && now > room.calib.endsAt) this.finishCalib(room);
       if (room.pendingCatch && now > room.pendingCatch.expiresAt) {
         room.pendingCatch = null;
@@ -996,6 +1040,12 @@ class GameManager {
       })),
       seed: room.seed,
       events: room.events.slice(-6),
+      voice: [...(room.voice || [])],
+      nearby: viewer && viewer.lat != null
+        ? [...room.players.values()].filter(
+            (p) => p.online && p.id !== viewer.id && p.lat != null && haversine(viewer, p) < 2000
+          ).length
+        : 0,
       sniff: viewer && viewer.role === 'it'
         ? ((room.sniffBy && room.sniffBy[viewer.id]) || room.sniff)
         : null,

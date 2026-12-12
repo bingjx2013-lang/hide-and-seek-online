@@ -101,6 +101,133 @@
     w.classList.remove('hidden');
   }
 
+  /* ---- 队内语音（WebRTC + 降噪） ---- */
+
+  function nameOf(id) {
+    const st = S.state;
+    if (!st) return '';
+    if (id === Net.pid) return '我';
+    const p = (st.players || []).find((x) => x.id === id);
+    return p ? p.name : '';
+  }
+
+  function bindVoice() {
+    const dock = $('#voice-dock');
+    if (!dock || !window.Voice) return;
+    const btn = $('#btn-voice');
+    const mute = $('#btn-mute');
+    const panel = $('#voice-panel');
+    const levelSel = $('#voice-level');
+
+    Voice.bind((v) => {
+      dock.classList.toggle('hidden', !S.inRoom);
+      if (!v.on) {
+        btn.classList.remove('on');
+        mute.classList.add('hidden');
+        $('#voice-status').textContent = v.supported ? '未开麦' : '这台设备不支持语音';
+        $('#voice-talkers').textContent = '';
+        return;
+      }
+      btn.classList.add('on');
+      mute.classList.remove('hidden');
+      mute.textContent = v.muted ? '🔇' : '🔈';
+      mute.classList.toggle('muted', v.muted);
+      $('#voice-status').textContent = v.muted ? '已静音' : `开麦 · ${v.peers} 人连线`;
+      const talkers = Object.keys(v.levels || {})
+        .filter((id) => (v.levels[id] || 0) > 0.35 && id !== Net.pid)
+        .map(nameOf)
+        .filter(Boolean);
+      $('#voice-talkers').textContent = talkers.length ? '🗣 ' + talkers.slice(0, 2).join('、') : '';
+    });
+
+    btn.onclick = async () => {
+      Feedback.unlock();
+      panel.classList.toggle('hidden');
+      try {
+        if (Voice.isOn) Voice.stop();
+        else await Voice.start();
+      } catch (e) {
+        toast('开麦失败：' + (e.message || '未知错误'), 'bad');
+      }
+    };
+    mute.onclick = () => Voice.toggleMute();
+    if (levelSel) levelSel.onchange = () => Voice.setLevel(levelSel.value);
+    Net.on('signal', (m) => { try { Voice.onSignal(m); } catch (e) {} });
+  }
+
+  /* ---- 世界大厅 ---- */
+
+  function bindWorld() {
+    const b = $('#btn-world');
+    if (!b) return;
+    b.onclick = () => {
+      const name = currentName();
+      if (!name.trim()) return toast('先起个昵称吧', 'bad');
+      Feedback.unlock();
+      localStorage.setItem('hs_name', name);
+      Net.connect();
+      const go = () => {
+        if (!Net.connected) return setTimeout(go, 400);
+        Net.joinRoom('WORLD', name);
+      };
+      go();
+      toast('正在进入世界大厅…（陌生人也能一起玩）');
+    };
+  }
+
+  /* ---- 版本更新 ---- */
+
+  const APP_WEB_VERSION = 'v8-voice-world';
+
+  async function checkUpdate(silent) {
+    try {
+      const r = await fetch('./api/version?t=' + Date.now());
+      const j = await r.json();
+      const webNew = j.web && j.web !== APP_WEB_VERSION;
+      let apkNew = false;
+      let apk = j.apk || null;
+      let myCode = 0;
+      try { if (window.HS && window.HS.appVersionCode) myCode = window.HS.appVersionCode(); } catch (e) {}
+      if (apk && apk.versionCode && myCode && apk.versionCode > myCode) apkNew = true;
+
+      if (webNew) {
+        toast(`发现新版本 ${j.web}，正在刷新到最新…`, 'good');
+        setTimeout(() => { location.replace(location.pathname + '?u=' + Date.now()); }, 1200);
+        return;
+      }
+      if (apkNew && window.HS && window.HS.updateApk) {
+        Feedback.bigAlert({
+          icon: '⬆️',
+          title: '发现新的安卓版本',
+          body: `${apk.versionName || ''} ${apk.sizeText || ''}，下载后会自动弹出安装`,
+          sticky: true,
+          actions: [
+            { label: '立即更新', kind: 'btn-primary', onClick: () => { window.HS.updateApk(apk.url); toast('开始下载安装包…', 'good'); } },
+            { label: '稍后再说', kind: 'btn-ghost', onClick: () => {} },
+          ],
+        });
+        return;
+      }
+      if (!silent) toast(`已是最新版本（${APP_WEB_VERSION}）`, 'good');
+    } catch (e) {
+      if (!silent) toast('检查更新失败：网络不通', 'bad');
+    }
+  }
+
+  function bindUpdate() {
+    const btn = $('#btn-check-update');
+    const tag = $('#ver-tag');
+    const line = $('#app-version');
+    if (tag) tag.textContent = APP_WEB_VERSION;
+    if (line) {
+      let code = '';
+      try { if (window.HS && window.HS.appVersionCode) code = ` · 安卓包 v${window.HS.appVersionCode()}`; } catch (e) {}
+      line.textContent = '当前版本 ' + APP_WEB_VERSION + code;
+    }
+    if (btn) btn.onclick = () => checkUpdate(false);
+    setTimeout(() => { if (navigator.onLine) checkUpdate(true); }, 2500);
+  }
+
   function startGeo() {
     if (!navigator.geolocation) {
       gpsWarn('这台设备不支持定位，游戏需要实时位置。');
@@ -199,8 +326,9 @@
 
   Net.on('joined', (m) => {
     S.inRoom = true;
-    $('#lobby-code').textContent = m.code;
-    $('#hud-code').textContent = m.code;
+    const isWorld = m.code === 'WORLD';
+    $('#lobby-code').textContent = isWorld ? '世界大厅' : m.code;
+    $('#hud-code').textContent = isWorld ? '世界' : m.code;
     localStorage.setItem('hs_last_room', m.code);
   });
 
@@ -209,6 +337,8 @@
     S.offset = st.serverNow - Date.now();
     S.isHost = st.hostId === Net.pid;
     S.state = st;
+    S.isWorld = st.code === 'WORLD';
+    if (st.voice) { try { Voice.setSelf(Net.pid); Voice.sync(st.voice); } catch (e) {} }
 
     // 新一轮开始：清零本地跑动统计
     if (S.state && S.state.phase === 'hiding' && S.prevPhase !== 'hiding') {
@@ -572,9 +702,19 @@
       .join('');
 
     const hostPanel = $('#host-panel');
-    hostPanel.classList.toggle('hidden', !S.isHost);
-    $('#lobby-tip').classList.toggle('hidden', S.isHost || st.players.length >= 2);
-    $('#lobby-tip').textContent = st.players.length < 2 ? '至少需要 2 名玩家，把房间码发给小伙伴' : '等房主开局…';
+    const isWorld = st.code === 'WORLD';
+    hostPanel.classList.toggle('hidden', !S.isHost || isWorld);
+    if (isWorld) {
+      const online = (st.players || []).filter((p) => p.online).length;
+      $('#lobby-tip').classList.remove('hidden');
+      $('#lobby-tip').textContent =
+        online >= 2
+          ? `世界大厅 · ${online} 人在线，你附近 2 公里内 ${st.nearby || 0} 人 · 5 秒后自动开局`
+          : '世界大厅 · 至少 2 人自动开局，等更多人进来';
+    } else {
+      $('#lobby-tip').classList.toggle('hidden', S.isHost || st.players.length >= 2);
+      $('#lobby-tip').textContent = st.players.length < 2 ? '至少需要 2 名玩家，把房间码发给小伙伴' : '等房主开局…';
+    }
 
     if (S.isHost) {
       const sel = $('#set-ghost');
@@ -1292,6 +1432,9 @@
     };
 
     applySavedSettings();
+    bindVoice();
+    bindWorld();
+    bindUpdate();
     startGeo();
     Net.connect();
 
