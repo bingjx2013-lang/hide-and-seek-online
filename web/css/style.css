@@ -474,3 +474,172 @@ body {
 .wb-item { padding: 2px 8px; border-radius: 999px; background: rgba(125, 211, 252, .12); }
 .wb-warn { background: rgba(239, 68, 68, .18); color: #fca5a5; }
 .wb-board { flex-basis: 100%; color: #93c5fd; font-size: 11px; }
+
+/* ================================================================
+   UI 精修层（v10.1）：只追加，不覆盖原规则，出问题可整段删掉
+   目标：按钮可点得到、点得中、点完有反馈；小屏不挤；遮罩不挡路
+   ---------------------------------------------------------------- */
+
+/* 1. 触摸目标：所有可点元素不小于 44×44（安卓/iOS 的人体工学下限） */
+.btn,
+.btn-primary,
+.btn-ghost,
+.btn-world,
+.btn-danger {
+  min-height: 48px;
+  font-size: 15px;
+  letter-spacing: .5px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.icon-btn {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.link-btn {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+}
+
+/* 2. 首页节奏：昵称、创建、加入、世界大厅、底部链接分层清楚 */
+.home-wrap {
+  padding: 18px 16px 28px;
+  gap: 12px;
+}
+
+.home-wrap .field {
+  margin-bottom: 4px;
+}
+
+.home-wrap .btn-primary,
+.home-wrap .btn-world {
+  width: 100%;
+}
+
+.home-wrap .join-row {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.home-wrap .join-row .code-input {
+  flex: 1 1 auto;
+  min-height: 48px;
+}
+
+.home-wrap .join-row .btn-ghost {
+  flex: 0 0 auto;
+  min-width: 96px;
+}
+
+.home-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.home-links .link-btn {
+  width: 100%;
+}
+
+/* 3. 主次层级：主按钮实心、世界按钮强调色、次按钮只有描边 */
+.btn-primary {
+  box-shadow: 0 8px 22px rgba(92, 140, 255, .28);
+}
+
+.btn-world {
+  box-shadow: 0 8px 22px rgba(255, 92, 122, .22);
+}
+
+.btn-ghost {
+  border: 1px solid rgba(255, 255, 255, .28);
+  background: rgba(255, 255, 255, .06);
+}
+
+/* 4. 加载态：点完立刻有反馈，且期间点不动 */
+.btn.is-loading,
+.btn-primary.is-loading,
+.btn-world.is-loading {
+  opacity: .72;
+  pointer-events: none;
+  position: relative;
+}
+
+.btn.is-loading::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin-top: -7px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .55);
+  border-top-color: transparent;
+  animation: ui-spin .7s linear infinite;
+}
+
+@keyframes ui-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* 5. 焦点可见（外接键盘/无障碍） */
+.btn:focus-visible,
+.icon-btn:focus-visible,
+.link-btn:focus-visible,
+.input:focus-visible {
+  outline: 2px solid #7aa2ff;
+  outline-offset: 2px;
+}
+
+/* 6. 世界悬浮球：避开底部操作条与 iOS home indicator */
+.w2-fab {
+  bottom: calc(168px + env(safe-area-inset-bottom, 0px));
+  right: 14px;
+  min-height: 44px;
+  z-index: 60;
+}
+
+/* 7. 世界面板：可滚动、不被遮罩误挡、留出安全区 */
+.w2-mask {
+  z-index: 70;
+}
+
+.w2-panel {
+  z-index: 80;
+  max-height: 88vh;
+  display: none;
+  flex-direction: column;
+}
+
+.w2-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
+.w2-panel .w2-x {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* 8. 小屏（高度 ≤ 700px 的机型）收紧，避免按钮被挤出屏幕 */
+@media (max-height: 700px) {
+  .home-wrap { padding: 12px 14px 18px; gap: 9px; }
+  .logo { font-size: 34px; }
+  .title { font-size: 26px; }
+  .home-wrap .btn-primary,
+  .home-wrap .btn-world { min-height: 46px; }
+  .hint { font-size: 12px; line-height: 1.45; }
+}
+
+/* 9. 文字可读性下限：正文不小于 13px */
+.hint { font-size: 13px; line-height: 1.5; }
+.toast { font-size: 14px; }

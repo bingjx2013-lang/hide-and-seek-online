@@ -58,7 +58,16 @@ const Net = (() => {
       return;
     }
 
+    // 有些网络下 WebSocket 会长时间停在 CONNECTING（尤其从后台恢复、服务器冷启动），
+    // 一直不 open 也不 close，上层就会永远等不到 connected
+    const openTimer = setTimeout(() => {
+      if (ws && ws.readyState === 0) {
+        try { ws.close(); } catch (e) {}
+      }
+    }, 8000);
+
     ws.onopen = () => {
+      clearTimeout(openTimer);
       connected = true;
       retry = 0;
       emit('status', { state: 'open', url: baseUrl() });
@@ -73,6 +82,7 @@ const Net = (() => {
     };
 
     ws.onclose = () => {
+      clearTimeout(openTimer);
       connected = false;
       stopPing();
       emit('status', { state: 'closed' });

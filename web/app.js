@@ -161,25 +161,53 @@
     const b = $('#btn-world');
     if (!b) return;
     b.onclick = () => {
+      // 原来这里没有任何保护：连点会同时发出多个 world 请求；连接卡在 CONNECTING 时
+      // 会无限静默轮询，用户看到的就是「点了没反应，进不去」
+      if (b.dataset.busy === '1') return;
       const name = currentName();
-      if (!name.trim()) return toast('先起个昵称吧', 'bad');
-      Feedback.unlock();
+      if (!String(name || '').trim()) return toast('先起个昵称吧', 'bad');
+      try { Feedback.unlock(); } catch (e) {}
       localStorage.setItem('hs_name', name);
+
+      b.dataset.busy = '1';
+      b.classList.add('is-loading');
+      const label = b.textContent;
+      const finish = (ok, msg) => {
+        b.dataset.busy = '0';
+        b.classList.remove('is-loading');
+        b.textContent = label;
+        if (msg) toast(msg, ok ? 'good' : 'bad');
+      };
+      toast('正在进入世界大厅…（按你所在位置分配街区）');
+
       Net.connect();
+      const t0 = Date.now();
+      let sent = false;
       const go = () => {
-        if (!Net.connected) return setTimeout(go, 400);
-        const p = S.selfPos || {};
-        // 按当前位置自动分配街区：人再多也会分到不同街区，不会挤成一坨
-        Net.send({ t: 'world', name, lat: p.lat || 0, lng: p.lng || 0 });
+        if (b.dataset.busy !== '1') return;           // 已被收尾
+        if (S.inRoom && /^W-?\d/.test(String(Net.roomCode || ''))) { finish(true); return; }
+        if (Date.now() - t0 > 12000) {
+          finish(false, '连不上服务器（可能正在唤醒），请稍等几秒再点一次');
+          return;
+        }
+        if (!sent && Net.connected) {
+          sent = true;
+          const p = S.selfPos || {};
+          Net.send({ t: 'world', name, lat: p.lat || 0, lng: p.lng || 0 });
+        } else if (!sent && Date.now() - t0 > 4000) {
+          // 连接一直卡在 CONNECTING：断开重连一次，别让用户干等
+          try { Net.disconnect(); } catch (e) {}
+          setTimeout(() => { try { Net.connect(); } catch (e) {} }, 350);
+        }
+        setTimeout(go, 400);
       };
       go();
-      toast('正在进入世界大厅…（按你所在位置分配街区）');
     };
   }
 
   /* ---- 版本更新 ---- */
 
-  const APP_WEB_VERSION = 'v10-audit';
+  const APP_WEB_VERSION = 'v10.1-ui-sec';
 
   /** 清掉 Service Worker 与缓存后强制刷新（否则浏览器会用旧 JS，看着像"更新没生效"） */
   async function hardRefresh() {
@@ -1205,6 +1233,14 @@
           Net.leaveRoom();
           S.inRoom = false;
           S.state = null;
+          S.isWorld = false;
+          // 退出时把世界面板和遮罩一起收干净，否则残留的 mask 会盖住首页按钮，
+          // 再点「进世界大厅」时点到的是一层看不见的遮罩 → 看起来就是「进不去了」
+          try { if (window.WorldPanel) WorldPanel.close(); } catch (e) {}
+          const mk = document.getElementById('w2-mask');
+          if (mk) mk.style.display = 'none';
+          const pn = document.getElementById('w2-panel');
+          if (pn) pn.style.display = 'none';
           showScreen('home');
           toast(isWorld ? '已离开世界大厅' : '已离开房间');
         }

@@ -14,12 +14,13 @@ const os = require('os');
 const QRCode = require('qrcode');
 const { WebSocketServer } = require('ws');
 const { GameManager, haversine } = require('./game');
+const SEC = require('./security');
 
 // 兼容两种目录结构：本地 server/ 用 ../web，云端根目录用 ./web
 const WEB_DIR = fs.existsSync(path.join(__dirname, 'web'))
   ? path.join(__dirname, 'web')
   : path.join(__dirname, '..', 'web');
-const WEB_VERSION = 'v10-audit';
+const WEB_VERSION = 'v10.1-ui-sec';
 const PORT = Number(process.env.PORT || 8080);
 // 兜底：某些云平台构建时漏掉 web/ 目录，此时从 CDN 直接拉取静态文件
 const REMOTE_SOURCES = [
@@ -100,9 +101,18 @@ function sendFile(res, filePath) {
   });
 }
 
+const apiLimit = SEC.makeRateLimit(240, 60 * 1000); // 每 IP 每分钟最多 240 次 API 请求
+
 function handler(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const pathname = decodeURIComponent(url.pathname);
+
+  SEC.secHeaders(res);
+  if (pathname.startsWith('/api/') && !apiLimit(SEC.ipOf(req))) {
+    res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '30' });
+    res.end(JSON.stringify({ ok: false, error: '请求过于频繁，请稍后再试' }));
+    return;
+  }
 
   // 让手机知道该访问哪个地址（局域网 IP）
   if (pathname === '/api/info') {
@@ -130,6 +140,7 @@ function handler(req, res) {
   }
 
   if (pathname === '/api/selfcheck') {
+    if (!SEC.adminOk(req)) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('404'); return; }
     const idx = path.join(WEB_DIR, 'index.html');
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
@@ -149,6 +160,7 @@ function handler(req, res) {
   }
 
   if (pathname === '/api/worlddiag') {
+    if (!SEC.adminOk(req)) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('404'); return; }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(game.worldDiag()));
     return;
@@ -255,7 +267,12 @@ const server = USE_TLS
 
 /* ------------------------------------------------------------ WS 联机层 */
 
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({
+  server,
+  path: '/ws',
+  maxPayload: 16 * 1024, // 一帧最多 16KB，堵住超大载荷打爆内存
+  verifyClient: (info) => SEC.originOk(info.req), // 任意网站不能借用户浏览器连进来
+});
 
 /** playerId -> { ws, roomCode, id, name } */
 const conns = new Map();
@@ -340,13 +357,19 @@ function joinRoom(ws, conn, msg) {
 }
 
 wss.on('connection', (ws, req) => {
-  const id = (() => {
+  let id = (() => {
     // 优先用客户端带来的稳定 id（放在 query），否则新生成
     const q = new URL(req.url, 'http://x').searchParams.get('pid');
     if (q && /^[a-z0-9]{6,32}$/.test(q)) return q;
     return Math.random().toString(36).slice(2, 10);
   })();
-  const conn = { ws, id, roomCode: null, alive: true };
+  const ip = SEC.ipHash(req);
+  // 同一个 playerId 从另一个 IP 冒出来（冒名顶替他人）→ 直接换新 id，不给顶号的机会
+  const exist = conns.get(id);
+  if (exist && exist.ip && exist.ip !== ip) {
+    id = 'x' + Math.random().toString(36).slice(2, 10);
+  }
+  const conn = { ws, id, roomCode: null, alive: true, ip, guard: SEC.makeMessageGuard(40, 30) };
   conns.set(id, conn);
   send(ws, { t: 'hello', id, serverNow: Date.now() });
 
@@ -358,6 +381,11 @@ wss.on('connection', (ws, req) => {
       return err(ws, '消息格式错误');
     }
     conn.alive = true;
+    if (!conn.guard.allow()) {
+      try { ws.send(JSON.stringify({ t: 'error', msg: '操作太频繁，请稍候' })); } catch (e) {}
+      try { ws.close(1008, 'rate'); } catch (e) {}
+      return;
+    }
     const room = conn.roomCode ? game.getRoom(conn.roomCode) : null;
 
     switch (msg.t) {
@@ -414,6 +442,16 @@ wss.on('connection', (ws, req) => {
 
       case 'pos': {
         if (!room) return;
+        const lat = SEC.clampNum(msg.lat, -90, 90);
+        const lng = SEC.clampNum(msg.lng, -180, 180);
+        if (lat == null || lng == null) return;
+        msg.lat = lat;
+        msg.lng = lng;
+        if (msg.accuracy != null) {
+          const acc = SEC.clampNum(msg.accuracy, 0, 5000);
+          msg.accuracy = acc == null ? null : acc;
+        }
+        msg.name = undefined; // 位置上报不允许携带改名，避免借机改别人看不到的字段
         // 位置每秒最多收 30 条：正常客户端 1-2 秒一条，刷子只会把整房广播打爆
         const nowMs = Date.now();
         if (!conn.posWin || nowMs - conn.posWin > 1000) { conn.posWin = nowMs; conn.posCount = 0; }
