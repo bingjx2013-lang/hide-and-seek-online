@@ -1,26 +1,26 @@
 name: sync-web
 
+# 只在手动点击时同步。之前是 push 到 main 就自动拉旧包覆盖，
+# 会和直接改文件的提交打架（刚修好的文件可能被盖回旧版）。
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   sync:
-    if: "!contains(github.event.head_commit.message, 'sync-web')"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: 拉取最新代码包并覆盖
         run: |
-          curl -fsSL -o /tmp/src.zip "https://aka.doubaocdn.com/s/ZeaixH1Wpw"
+          curl -fsSL -o /tmp/src.zip "https://aka.doubaocdn.com/s/vpxAzZMZk5"
           unzip -o /tmp/src.zip -d .
       - name: 提交
         run: |
           git config user.name "sync-bot"
           git config user.email "sync-bot@users.noreply.github.com"
           git add -A
-          git commit -m "sync-web: 修复更新按钮 + 缓存策略 + 1.2 安装包" || echo nothing
+          git commit -m "sync-web: 同步部署包（手动触发）" || echo nothing
           git push
