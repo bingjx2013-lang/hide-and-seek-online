@@ -12,6 +12,7 @@ const ASSETS = [
   './js/net.js',
   './js/feedback.js',
   './js/voice.js',
+  './js/update2.js',
   './vendor/leaflet.js',
   './vendor/leaflet.css',
   './manifest.webmanifest',
@@ -48,10 +49,22 @@ self.addEventListener('fetch', (e) => {
   if (req.mode === 'navigate') {
     e.respondWith(
       fetch(req, { cache: 'no-store' })
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
-          return res;
+        .then(async (res) => {
+          try {
+            const ct = res.headers.get('content-type') || '';
+            if (!ct.includes('text/html')) return res;
+            let text = await res.text();
+            // 自动挂上更新补丁脚本（老页面不用改 index.html 也能拿到新按钮逻辑）
+            if (!text.includes('update2.js')) {
+              text = text.replace('</body>', '<script src="./js/update2.js"></script></body>');
+            }
+            return new Response(text, {
+              status: res.status,
+              headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+            });
+          } catch (err) {
+            return res;
+          }
         })
         .catch(() => caches.match('./index.html').then((r) => r || Response.error()))
     );
