@@ -378,7 +378,7 @@
 
   Net.on('joined', (m) => {
     S.inRoom = true;
-    const isWorld = m.code === 'WORLD';
+    const isWorld = /^W\d/.test(String(m.code || '')) || m.code === 'WORLD';
     $('#lobby-code').textContent = isWorld ? '世界大厅' : m.code;
     $('#hud-code').textContent = isWorld ? '世界' : m.code;
     localStorage.setItem('hs_last_room', m.code);
@@ -389,7 +389,7 @@
     S.offset = st.serverNow - Date.now();
     S.isHost = st.hostId === Net.pid;
     S.state = st;
-    S.isWorld = st.code === 'WORLD';
+    S.isWorld = /^W\d/.test(String(st.code || '')) || st.code === 'WORLD';
     if (st.voice) { try { Voice.setSelf(Net.pid); Voice.sync(st.voice); } catch (e) {} }
 
     // 新一轮开始：清零本地跑动统计
@@ -791,7 +791,7 @@
       .join('');
 
     const hostPanel = $('#host-panel');
-    const isWorld = st.code === 'WORLD';
+    const isWorld = /^W\d/.test(String(st.code || '')) || st.code === 'WORLD';
     hostPanel.classList.toggle('hidden', !S.isHost || isWorld);
     if (isWorld) {
       const online = (st.players || []).filter((p) => p.online).length;

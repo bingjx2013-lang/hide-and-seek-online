@@ -426,6 +426,21 @@ wss.on('connection', (ws, req) => {
         break;
       }
 
+      case 'chat': {
+        if (!room) return err(ws, '先进入世界大厅才能发言');
+        const r = game.chatPost(room, id, msg.text);
+        if (r.error) err(ws, r.error);
+        break;
+      }
+
+      case 'pick': {
+        if (!room) return err(ws, '还没进入房间');
+        const r = game.pickSupply(room, id, msg.supplyId);
+        if (r.error) err(ws, r.error);
+        else send(ws, { t: 'toast', text: r.text, kind: 'good' });
+        break;
+      }
+
       case 'gasp': {
         if (!room) return;
         const r = game.useGasp(room, id);

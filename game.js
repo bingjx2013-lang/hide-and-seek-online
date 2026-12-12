@@ -281,6 +281,9 @@ class GameManager {
     r.phase = 'seeking';
     r.phaseEndsAt = 0;
     r.config.maxPlayers = DEFAULT_CONFIG.worldSectorCap;
+    r.chat = [];        // 世界大厅公共聊天（最近 40 条）
+    r.supplies = [];    // 空投补给点
+    r.event = null;     // 本轮天象
     this.rooms.set(key, r);
     this.worldEnsureDay(r);
     return r;
@@ -315,6 +318,8 @@ class GameManager {
       roundEndsAt: now + (room.config.worldRoundSec || 300) * 1000,
       board: new Map(),
       seed: key,
+      wanted: null,     // 今日通缉目标（榜首）
+      supplyAt: 0,      // 下次空投时间
     };
     for (const p of room.players.values()) {
       p.dailyScore = 0;
@@ -338,6 +343,18 @@ class GameManager {
     p.roundStartedAt = room.daily.roundStartedAt;
     p.score = 0;
     p.tasksDone = 0;
+    p.shieldUntil = 0;
+    p.catchStreak = 0;
+    p.surviveSince = now;
+    p.surviveBonusAt = now;
+    p.roundSurviveBonus = 0;
+    p.moveAcc = 0;
+    p.onlineSec = 0;
+    p.actionCount = 0;
+    p.prevLat = null;
+    p.prevLng = null;
+    if (!p.quests) p.quests = this.worldQuests(room, p);
+    if (room.daily && !(room.supplies || []).length) room.daily.supplyAt = 0;
   }
 
   /** 换一批鬼：按当日 seed + 轮次抽，所以每天不同、每轮也不同 */
@@ -351,7 +368,9 @@ class GameManager {
     room.pendingCatch = null;
     if (!online.length) return;
 
-    const k = Math.max(1, Math.min(4, Math.ceil(online.length / 6)));
+    this.worldNewEvent(room, now);
+    const extraGhost = room.event && room.event.kind === 'hunt' ? 1 : 0;
+    const k = Math.max(1, Math.min(4, Math.ceil(online.length / 6) + extraGhost));
     const ranked = [...online].sort(
       (a, b) => this.hashStr(`${room.daily.seed}|${round}|${a.id}`) - this.hashStr(`${room.daily.seed}|${round}|${b.id}`)
     );
@@ -388,6 +407,7 @@ class GameManager {
         room.daily.lastRotateAt = now;
         this.worldRotate(room, now);
       }
+      this.worldExtraTick(room, now);
       return;
     }
     const respawn = (room.config.worldRespawnSec || 45) * 1000;
@@ -401,6 +421,216 @@ class GameManager {
         room.touchEvent('worldrevive', `${p.name} 回场了（${Math.round(respawn / 1000)} 秒后自动复活）`);
       }
     }
+    this.worldExtraTick(room, now);
+  }
+
+
+  /* ================= 世界大厅扩展玩法 ================= */
+
+  /** 所有街区的在线总人数（"世界人数"用） */
+  worldOnlineAll() {
+    let n = 0;
+    for (const r of this.rooms.values()) {
+      if (r.mode !== 'world') continue;
+      for (const p of r.players.values()) if (p.online) n++;
+    }
+    return n;
+  }
+
+  /** 每日个人任务（每人不同目标，只和当日种子有关，重连不变） */
+  worldQuests(room, p) {
+    const seed = `${room.daily.key}|${p.id}`;
+    const h = (k) => this.hashStr(`${seed}|${k}`);
+    return [
+      { id: 'move', kind: 'move', label: '移动距离', unit: '米', target: 600 + (h('move') % 900), progress: 0, reward: 40, done: false },
+      { id: 'online', kind: 'online', label: '累计在场时间', unit: '分钟', target: (10 + (h('online') % 15)) * 60, progress: 0, reward: 30, done: false },
+      { id: 'act', kind: 'act', label: '完成任务/抓到人', unit: '次', target: 1 + (h('act') % 3), progress: 0, reward: 60, done: false },
+    ];
+  }
+
+  /** 任务进度推进：达标自动结算，广播给全场 */
+  worldQuestProgress(room, p, kind, amount) {
+    if (!p.quests) p.quests = this.worldQuests(room, p);
+    const q = p.quests.find((x) => x.kind === kind && !x.done);
+    if (!q) return;
+    q.progress += amount;
+    if (q.progress >= q.target) {
+      q.done = true;
+      p.dailyScore = (p.dailyScore || 0) + q.reward;
+      p.score = (p.score || 0) + q.reward;
+      if (room.daily && room.daily.board) {
+        room.daily.board.set(p.id, { id: p.id, name: p.name, score: p.dailyScore });
+      }
+      room.touchEvent('quest', `${p.name} 完成了今日任务「${q.label}」，+${q.reward} 分`);
+    }
+  }
+
+  /** 段位：按今日积分 */
+  worldLevel(score) {
+    const v = Math.max(0, Math.round(score || 0));
+    const tiers = [[0, 1, '新手'], [100, 2, '猎手'], [250, 3, '老手'], [500, 4, '精英'], [900, 5, '王者']];
+    let cur = tiers[0];
+    for (const t of tiers) if (v >= t[0]) cur = t;
+    const next = tiers.find((t) => t[0] > v);
+    return { lv: cur[1], name: cur[2], next: next ? next[0] : null };
+  }
+
+  /** 天象：每轮换一次，影响抓人收益与鬼的数量 */
+  worldNewEvent(room, now) {
+    const list = [
+      { kind: 'double', name: '赏金双倍', desc: '本轮抓人得分翻倍，抢分好时机', dur: 300000 },
+      { kind: 'hunt', name: '猎潮', desc: '本轮多一只鬼，猫要更小心', dur: 300000 },
+      { kind: 'fog', name: '迷雾', desc: '本轮鬼的雷达偏差更大，猫更容易躲', dur: 300000 },
+    ];
+    const k = list[this.hashStr(`${room.daily.seed}|${room.daily.round}|ev`) % list.length];
+    room.event = { kind: k.kind, name: k.name, desc: k.desc, startedAt: now, endsAt: now + k.dur };
+    room.touchEvent('worldevent', `本轮天象：${k.name} —— ${k.desc}`);
+  }
+
+  /** 空投：每 5 分钟在大家周围撒 3 个补给点 */
+  worldSupplyTick(room, now) {
+    if (!room.daily) return;
+    room.supplies = (room.supplies || []).filter((s) => now < s.expiresAt);
+    if (now < (room.daily.supplyAt || 0)) return;
+    const online = [...room.players.values()].filter((p) => p.online && p.lat != null);
+    // 人不够或还没拿到定位时先不排期，下一秒再看，免得空转掉一整轮 5 分钟
+    if (online.length < 2) return;
+    room.daily.supplyAt = now + 5 * 60 * 1000;
+    const cx = online.reduce((a, p) => a + p.lat, 0) / online.length;
+    const cy = online.reduce((a, p) => a + p.lng, 0) / online.length;
+    const kinds = ['cloak', 'shield', 'bonus'];
+    const bucket = Math.floor(now / 60000);
+    room.supplies = [];
+    for (let i = 0; i < 3; i++) {
+      const h = this.hashStr(`${room.daily.key}|${bucket}|${i}`);
+      const ang = ((h % 360) * Math.PI) / 180;
+      const rad = 120 + (h % 380);
+      const cosLat = Math.cos((cx * Math.PI) / 180) || 1;
+      room.supplies.push({
+        id: `S${bucket}_${i}`,
+        kind: kinds[i],
+        lat: +(cx + (Math.cos(ang) * rad) / 111320).toFixed(6),
+        lng: +(cy + (Math.sin(ang) * rad) / (111320 * cosLat)).toFixed(6),
+        expiresAt: now + 4 * 60 * 1000,
+      });
+    }
+    room.touchEvent('supply', '空投落下：隐身斗篷 / 护盾 / 赏金补给，走到 40 米内可以领');
+  }
+
+  /** 每秒扩展心跳：空投、任务进度、逃生奖励、天象到期 */
+  worldExtraTick(room, now) {
+    this.worldSupplyTick(room, now);
+    if (room.event && now >= room.event.endsAt) {
+      room.touchEvent('worldevent', `${room.event.name} 结束了`);
+      room.event = null;
+    }
+    for (const p of room.players.values()) {
+      if (!p.online) continue;
+      if (!p.quests) p.quests = this.worldQuests(room, p);
+      p.onlineSec = (p.onlineSec || 0) + 1;
+      this.worldQuestProgress(room, p, 'online', 1);
+      if (p.moveAcc && p.moveAcc >= 1) {
+        const mv = Math.floor(p.moveAcc);
+        p.moveAcc -= mv;
+        this.worldQuestProgress(room, p, 'move', mv);
+      }
+      if (
+        !p.caught &&
+        p.role === 'hider' &&
+        now - (p.surviveBonusAt || now) >= 90000 &&
+        (p.roundSurviveBonus || 0) < 4
+      ) {
+        p.surviveBonusAt = now;
+        p.roundSurviveBonus = (p.roundSurviveBonus || 0) + 1;
+        p.dailyScore = (p.dailyScore || 0) + 10;
+        if (room.daily.board) room.daily.board.set(p.id, { id: p.id, name: p.name, score: p.dailyScore });
+        room.touchEvent('survive', `${p.name} 又躲过 90 秒，+10 分`);
+      }
+    }
+  }
+
+  /** 领取空投补给 */
+  pickSupply(room, playerId, supplyId) {
+    if (room.mode !== 'world') return { error: '只有世界大厅有空投' };
+    const p = room.players.get(playerId);
+    if (!p) return { error: '玩家不存在' };
+    if (p.caught) return { error: '你被抓了，等回场再抢' };
+    if (p.lat == null) return { error: '请先获取定位' };
+    const s = (room.supplies || []).find((x) => x.id === supplyId);
+    if (!s) return { error: '这个补给已经被抢走了' };
+    const d = haversine(p, s);
+    if (d > 40) return { error: `还有 ${Math.round(d)} 米，走进 40 米内才能领` };
+    const now = Date.now();
+    room.supplies = room.supplies.filter((x) => x.id !== s.id);
+    let text = '';
+    if (s.kind === 'cloak') {
+      p.hiddenUntil = Math.max(p.hiddenUntil || 0, now + 15000);
+      text = '拿到隐身斗篷：雷达上看不到你 15 秒';
+    } else if (s.kind === 'shield') {
+      p.shieldUntil = now + 20000;
+      text = '拿到护盾：20 秒内鬼抓不到你';
+    } else {
+      p.dailyScore = (p.dailyScore || 0) + 30;
+      p.score = (p.score || 0) + 30;
+      if (room.daily.board) room.daily.board.set(p.id, { id: p.id, name: p.name, score: p.dailyScore });
+      text = '领到赏金补给：+30 分';
+    }
+    room.touchEvent('pick', `${p.name} ${text.split('：')[0]}`, { byId: playerId });
+    this.broadcast(room);
+    return { ok: true, text, kind: s.kind };
+  }
+
+  /** 世界大厅公共聊天 */
+  chatPost(room, playerId, text) {
+    const p = room.players.get(playerId);
+    if (!p) return { error: '先进入世界大厅' };
+    const now = Date.now();
+    if (p.chatAt && now - p.chatAt < 4000) return { error: '发太快了，慢一点' };
+    const t = String(text || '').replace(/[<>\r\n]/g, ' ').trim().slice(0, 60);
+    if (!t) return { error: '说点什么吧' };
+    p.chatAt = now;
+    if (!room.chat) room.chat = [];
+    room.chat.push({ at: now, name: p.name, id: playerId, text: t });
+    if (room.chat.length > 40) room.chat.shift();
+    this.broadcast(room);
+    return { ok: true };
+  }
+
+
+  /** 世界大厅一次性输出：榜单/通缉/任务/空投/天象/聊天/战报/段位 */
+  worldState(room, viewer, now) {
+    const d = room.daily || {};
+    const myScore = viewer ? (viewer.dailyScore || 0) : 0;
+    return {
+      dateKey: d.key || null,
+      round: d.round || 0,
+      roundEndsAt: d.roundEndsAt || 0,
+      board: d.board ? [...d.board.values()].sort((a, b) => b.score - a.score).slice(0, 10) : [],
+      myScore,
+      myBounty: viewer ? (viewer.bounty || 0) : 0,
+      respawnIn: viewer && viewer.caught && viewer.respawnAt ? Math.max(0, viewer.respawnAt - now) : 0,
+      graceIn: viewer && viewer.graceUntil ? Math.max(0, viewer.graceUntil - now) : 0,
+      level: this.worldLevel(myScore),
+      wanted: d.wanted || null,
+      quests: viewer ? (viewer.quests || []) : [],
+      supplies: (room.supplies || []).map((s) => ({ id: s.id, kind: s.kind, lat: s.lat, lng: s.lng, expiresAt: s.expiresAt })),
+      event: room.event
+        ? { kind: room.event.kind, name: room.event.name, desc: room.event.desc, endsAt: room.event.endsAt }
+        : null,
+      chat: (room.chat || []).slice(-8),
+      feed: (room.events || []).slice(-12).map((e) => ({ at: e.at, text: e.text, kind: e.kind })),
+      streak: viewer
+        ? {
+            catch: viewer.catchStreak || 0,
+            survive: viewer.surviveSince ? Math.max(0, Math.floor((now - viewer.surviveSince) / 1000)) : 0,
+            shieldIn: viewer.shieldUntil ? Math.max(0, viewer.shieldUntil - now) : 0,
+            cloakIn: viewer.hiddenUntil ? Math.max(0, viewer.hiddenUntil - now) : 0,
+          }
+        : null,
+      onlineAll: this.worldOnlineAll(),
+      sectorCap: room.config.worldSectorCap,
+      sectorName: String(room.code || '').split('_').slice(-1)[0] || '',
+    };
   }
 
   /** 世界大厅：公共房间，所有玩家都能进，无房主，人齐自动开局 */
@@ -741,6 +971,14 @@ class GameManager {
       if (arr.length > 400) arr.shift();
       room.calib.samples.set(playerId, arr);
     }
+    if (room.mode === 'world') {
+      if (p.prevLat != null && p.prevLng != null) {
+        const step = haversine(p, { lat: p.prevLat, lng: p.prevLng });
+        if (step > 2 && step < 200) p.moveAcc = (p.moveAcc || 0) + step;
+      }
+      p.prevLat = p.lat;
+      p.prevLng = p.lng;
+    }
     if (Number.isFinite(Number(pos.heading))) p.heading = Math.round(Number(pos.heading));
     p.lastSeen = Date.now();
     p.online = true;
@@ -852,20 +1090,49 @@ class GameManager {
 
     if (room.mode === 'world') {
       this.worldEnsureDay(room);
+      // 护盾：领到空投后 20 秒内抓不到
+      if (target.shieldUntil && now < target.shieldUntil) {
+        room.pendingCatch = null;
+        room.touchEvent('catchreject', `${target.name} 身上有护盾，这次抓捕无效`);
+        this.broadcast(room);
+        return { error: `${target.name} 有护盾，还剩 ${Math.ceil((target.shieldUntil - now) / 1000)} 秒` };
+      }
       const tb = target.bounty || 100;
-      const gain = Math.max(20, Math.round(tb * 0.6));
+      const wanted = room.daily.wanted;
+      const isWanted = !!(wanted && wanted.id === target.id);
+      const isDouble = !!(room.event && room.event.kind === 'double');
+      by.catchStreak = (by.catchStreak || 0) + 1;
+      by.bestStreak = Math.max(by.bestStreak || 0, by.catchStreak);
+      const streakBonus = Math.min(0.5, Math.max(0, by.catchStreak - 1) * 0.1);
+      let gain = Math.max(20, Math.round(tb * 0.6));
+      if (isDouble) gain *= 2;
+      if (isWanted) gain *= 2;
+      gain = Math.round(gain * (1 + streakBonus));
       by.score = (by.score || 0) + gain;
       by.dailyScore = (by.dailyScore || 0) + gain;
       by.catches = (by.catches || 0) + 1;
       target.respawnAt = now + (room.config.worldRespawnSec || 45) * 1000;
       target.bounty = Math.max(50, Math.round(tb * 0.4));
       target.dailyScore = Math.max(0, (target.dailyScore || 0) - 10);
+      target.catchStreak = 0;
+      target.surviveSince = 0;
+      target.roundSurviveBonus = 0;
       room.daily.board.set(by.id, { id: by.id, name: by.name, score: by.dailyScore });
       room.daily.board.set(target.id, { id: target.id, name: target.name, score: target.dailyScore });
+      this.worldQuestProgress(room, by, 'act', 1);
+      if (by.actionCount != null) by.actionCount += 1;
+      // 通缉令：今日榜首达到 60 分就挂上通缉，抓他得分再翻倍
+      const top = [...room.daily.board.values()].sort((a, b) => b.score - a.score)[0];
+      if (top && top.score >= 60 && (!wanted || wanted.id !== top.id)) {
+        const tp = room.players.get(top.id);
+        room.daily.wanted = { id: top.id, name: top.name, bounty: tp ? tp.bounty : 200 };
+        room.touchEvent('wanted', `${top.name} 成为今日通缉目标（悬赏 ${room.daily.wanted.bounty} 分），抓住他得分翻倍`);
+      }
       room.pendingCatch = null;
+      const tags = `${isWanted ? '·通缉翻倍 ' : ''}${isDouble ? '·天象翻倍 ' : ''}${by.catchStreak > 1 ? `·连抓 ${by.catchStreak}` : ''}`;
       room.touchEvent(
         'catch',
-        `${by.name} 抓住 ${target.name}，悬赏 +${gain}（对方 ${room.config.worldRespawnSec} 秒后回场）`,
+        `${by.name} 抓住 ${target.name}，悬赏 +${gain}${tags}（对方 ${Math.round((room.config.worldRespawnSec || 45))} 秒后回场）`,
         { byId: req.byId, targetId: req.targetId }
       );
       this.broadcast(room);
@@ -1036,6 +1303,14 @@ class GameManager {
     pt.doneBy.push(playerId);
     p.tasksDone += 1;
     p.score += 50;
+    if (room.mode === 'world') {
+      p.dailyScore = (p.dailyScore || 0) + 50;
+      if (room.daily && room.daily.board) {
+        room.daily.board.set(p.id, { id: p.id, name: p.name, score: p.dailyScore });
+      }
+      p.actionCount = (p.actionCount || 0) + 1;
+      this.worldQuestProgress(room, p, 'act', 1);
+    }
     room.touchEvent('task', `${p.name} 打卡了任务点 ${pt.id}，+50 分`);
     this.broadcast(room);
     return { ok: true };
@@ -1207,20 +1482,7 @@ class GameManager {
       })),
       seed: room.seed,
       events: room.events.slice(-6),
-      world: room.mode === 'world'
-        ? {
-            dateKey: room.daily ? room.daily.key : null,
-            round: room.daily ? room.daily.round : 0,
-            roundEndsAt: room.daily ? room.daily.roundEndsAt : 0,
-            board: room.daily
-              ? [...room.daily.board.values()].sort((a, b) => b.score - a.score).slice(0, 10)
-              : [],
-            myScore: viewer ? (viewer.dailyScore || 0) : 0,
-            myBounty: viewer ? (viewer.bounty || 0) : 0,
-            respawnIn: viewer && viewer.caught && viewer.respawnAt ? Math.max(0, viewer.respawnAt - now) : 0,
-            graceIn: viewer && viewer.graceUntil ? Math.max(0, viewer.graceUntil - now) : 0,
-          }
-        : null,
+      world: room.mode === 'world' ? this.worldState(room, viewer, now) : null,
       voice: [...(room.voice || [])],
       nearby: viewer && viewer.lat != null
         ? [...room.players.values()].filter(

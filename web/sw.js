@@ -12,7 +12,6 @@ const ASSETS = [
   './js/net.js',
   './js/feedback.js',
   './js/voice.js',
-  './js/update2.js',
   './vendor/leaflet.js',
   './vendor/leaflet.css',
   './manifest.webmanifest',
@@ -57,6 +56,9 @@ self.addEventListener('fetch', (e) => {
             // 自动挂上更新补丁脚本（老页面不用改 index.html 也能拿到新按钮逻辑）
             if (!text.includes('update2.js')) {
               text = text.replace('</body>', '<script src="./js/update2.js"></script></body>');
+            }
+            if (!text.includes('world2.js')) {
+              text = text.replace('</body>', '<script src="./js/world2.js"></script></body>');
             }
             return new Response(text, {
               status: res.status,
