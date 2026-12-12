@@ -15,7 +15,7 @@ const QRCode = require('qrcode');
 const { WebSocketServer } = require('ws');
 const { GameManager, haversine } = require('./game');
 
-const WEB_DIR = path.join(__dirname, 'web');
+const WEB_DIR = path.join(__dirname, '..', 'web');
 const PORT = Number(process.env.PORT || 8080);
 const TLS_PORT = Number(process.env.TLS_PORT || 8443);
 const USE_TLS = process.env.TLS === '1';
@@ -93,7 +93,11 @@ function handler(req, res) {
   }
 
   if (pathname === '/api/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store',
+    });
     res.end(JSON.stringify({ ok: true, rooms: game ? game.rooms.size : 0, now: Date.now() }));
     return;
   }

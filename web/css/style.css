@@ -233,6 +233,9 @@ body {
   margin-top: 3px; font-size: 10px; padding: 1px 5px; border-radius: 6px;
   background: rgba(8,13,26,.8); white-space: nowrap; color: #dbe6ff;
 }
+.pmarker .nm .acc { margin-left: 4px; font-size: 9px; color: #8fc3ff; }
+.test-row { display: flex; gap: 8px; margin-top: 10px; }
+.test-row .btn { flex: 1; font-size: 12px; }
 .tmarker .flag {
   width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
   background: rgba(255,176,32,.20); border: 1.5px solid var(--warn); font-size: 13px;

@@ -88,6 +88,7 @@
 
   let watchId = null;
   let lastReport = 0;
+  let lastAccWarn = 0;
   let lastReportPos = null;
   let gpsOk = false;
 
@@ -108,9 +109,38 @@
       (pos) => {
         gpsOk = true;
         $('#btn-gps').style.color = '#22e3a1';
-        gpsWarn(null);
         const c = pos.coords;
-        S.selfPos = { lat: c.latitude, lng: c.longitude, acc: c.accuracy };
+        const acc = Number(c.accuracy) || 999;
+        const prev = S.selfPos;
+
+        // 精度太差（±60 米以上）就先不采用，避免整张地图乱飞
+        if (acc > 60 && prev) {
+          if (Date.now() - lastAccWarn > 8000) {
+            lastAccWarn = Date.now();
+            gpsWarn(`定位误差 ±${Math.round(acc)} 米，暂时不更新你的位置。请走到空旷处、打开系统"高精度定位"（GPS+WiFi+蓝牙）`);
+          }
+          return;
+        }
+        gpsWarn(null);
+
+        let lat = c.latitude;
+        let lng = c.longitude;
+        if (prev) {
+          const d = dist(prev, { lat, lng });
+          const drift = Math.max(acc, prev.acc || acc);
+          // 只在"位移小于自身误差"时做低通平滑；真的走了就直接采用
+          if (d < drift * 1.2) {
+            lat = prev.lat + (lat - prev.lat) * 0.5;
+            lng = prev.lng + (lng - prev.lng) * 0.5;
+          }
+        }
+        S.selfPos = { lat, lng, acc };
+
+        // 精度一般（±20~60 米）时给一次提醒，让玩家自己校准
+        if (acc > 20 && Date.now() - lastAccWarn > 60000) {
+          lastAccWarn = Date.now();
+          gpsWarn(`当前定位误差 ±${Math.round(acc)} 米，抓捕判定会受影响，建议走到空地或路口`);
+        }
         reportPos(true);
       },
       (err) => {
@@ -1129,6 +1159,19 @@
       $('#input-code').value = room;
       $('#home-hint').textContent = `已填入房间码 ${room}，填昵称后点「加入」`;
     }
+
+    // 语音 / 震动 自检（安卓上没声音时，点一下就能判断是"系统没装语音包"还是"游戏没播报"）
+    const tv = $('#btn-test-voice');
+    if (tv) tv.onclick = () => {
+      try { Feedback.unlock(); } catch (e) {}
+      Feedback.beep('task');
+      Feedback.speak('语音测试：躲猫猫，搜寻开始，剩余时间两分钟', { force: true });
+    };
+    const tvb = $('#btn-test-vibrate');
+    if (tvb) tvb.onclick = () => {
+      try { Feedback.unlock(); } catch (e) {}
+      Feedback.vibrate([200, 100, 200, 100, 400]);
+    };
 
     startGeo();
     Net.connect();

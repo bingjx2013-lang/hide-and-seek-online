@@ -107,6 +107,8 @@ const Feedback = (() => {
 
   function beep(kind) {
     if (!audioCtx) return;
+    // WebView / 浏览器里音频上下文可能被挂起，每次出声前先唤醒
+    try { if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) { }
     try { (SOUNDS[kind] || SOUNDS.tick)(); } catch (e) { /* 忽略 */ }
   }
 
@@ -123,13 +125,24 @@ const Feedback = (() => {
     );
   }
 
+  // 安卓 WebView 里没有 speechSynthesis，必须走原生 TTS 桥
+  function nativeSpeak(text) {
+    try {
+      if (!window.HS || typeof window.HS.speak !== 'function') return false;
+      if (window.HS.ttsReady && window.HS.ttsReady() === false) return false;
+      return window.HS.speak(text) === true;
+    } catch (e) { return false; }
+  }
+
   function speak(text, opts) {
-    if (!voiceOn || !('speechSynthesis' in window)) return;
+    if (!voiceOn) return;
     const now = Date.now();
     // 同一句话 4 秒内不重复，避免状态刷新造成连环播报
-    if (text === lastSpeakText && now - lastSpeakAt < 4000) return;
+    if (!(opts && opts.force) && text === lastSpeakText && now - lastSpeakAt < 4000) return;
     lastSpeakText = text;
     lastSpeakAt = now;
+    if (nativeSpeak(text)) return;
+    if (!('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
