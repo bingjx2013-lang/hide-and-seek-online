@@ -1,0 +1,17 @@
+name: keepalive
+
+on:
+  schedule:
+    - cron: "*/10 0-14 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 唤醒 Render 实例（免费版 15 分钟无访问会休眠）
+        run: |
+          curl -fsS -m 60 https://hide-and-seek-online-mv79.onrender.com/api/health && echo " 实例在线"
