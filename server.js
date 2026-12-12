@@ -17,6 +17,12 @@ const { GameManager, haversine } = require('./game');
 
 const WEB_DIR = path.join(__dirname, '..', 'web');
 const PORT = Number(process.env.PORT || 8080);
+// 兜底：某些云平台构建时漏掉 web/ 目录，此时从 CDN 直接拉取静态文件
+const REMOTE_SOURCES = [
+  'https://cdn.jsdelivr.net/gh/bingjx2013-lang/hide-and-seek-online@main/web',
+  'https://raw.githubusercontent.com/bingjx2013-lang/hide-and-seek-online/main/web',
+];
+const remoteCache = new Map();
 const TLS_PORT = Number(process.env.TLS_PORT || 8443);
 const USE_TLS = process.env.TLS === '1';
 const CERT_DIR = path.join(__dirname, 'certs');
@@ -44,6 +50,33 @@ function lanIps() {
     }
   }
   return out;
+}
+
+async function serveRemote(res, rel) {
+  try {
+    let hit = remoteCache.get(rel);
+    if (!hit) {
+      for (const base of REMOTE_SOURCES) {
+        try {
+          const r = await fetch(base + rel, { signal: AbortSignal.timeout(8000) });
+          if (r.ok) {
+            hit = Buffer.from(await r.arrayBuffer());
+            remoteCache.set(rel, hit);
+            break;
+          }
+        } catch (e) { /* 换下一个源 */ }
+      }
+      if (!hit) return false;
+    }
+    res.writeHead(200, {
+      'Content-Type': MIME[path.extname(rel).toLowerCase()] || 'application/octet-stream',
+      'Cache-Control': 'public, max-age=120',
+    });
+    res.end(hit);
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 function sendFile(res, filePath) {
@@ -89,6 +122,25 @@ function handler(req, res) {
         res.end(buf);
       })
       .catch(() => { res.writeHead(500); res.end('qr error'); });
+    return;
+  }
+
+  if (pathname === '/api/selfcheck') {
+    const idx = path.join(WEB_DIR, 'index.html');
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store',
+    });
+    res.end(JSON.stringify({
+      version: 'v6-tts-geo',
+      node: process.version,
+      cwd: process.cwd(),
+      webDir: WEB_DIR,
+      webExists: fs.existsSync(WEB_DIR),
+      indexExists: fs.existsSync(idx),
+      remoteSources: REMOTE_SOURCES,
+    }));
     return;
   }
 
@@ -138,8 +190,10 @@ function handler(req, res) {
   const filePath = path.join(WEB_DIR, rel);
   fs.stat(filePath, (err, st) => {
     if (err || !st.isFile()) {
-      // SPA 兜底
-      sendFile(res, path.join(WEB_DIR, 'index.html'));
+      // 本机没有这个文件：先试 CDN 兜底，失败再走 SPA 兜底
+      serveRemote(res, rel).then((ok) => {
+        if (!ok) sendFile(res, path.join(WEB_DIR, 'index.html'));
+      });
       return;
     }
     sendFile(res, filePath);
