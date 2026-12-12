@@ -181,38 +181,88 @@
 
   const APP_WEB_VERSION = 'v9-world-eternal';
 
-  async function checkUpdate(silent) {
+  /** 清掉 Service Worker 与缓存后强制刷新（否则浏览器会用旧 JS，看着像"更新没生效"） */
+  async function hardRefresh() {
     try {
-      const r = await fetch('./api/version?t=' + Date.now());
-      const j = await r.json();
-      const webNew = j.web && j.web !== APP_WEB_VERSION;
-      let apkNew = false;
-      let apk = j.apk || null;
-      let myCode = 0;
-      try { if (window.HS && window.HS.appVersionCode) myCode = window.HS.appVersionCode(); } catch (e) {}
-      if (apk && apk.versionCode && myCode && apk.versionCode > myCode) apkNew = true;
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      if (window.caches) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch (e) {}
+    setTimeout(() => location.replace(location.pathname + '?u=' + Date.now()), 700);
+  }
 
-      if (webNew) {
-        toast(`发现新版本 ${j.web}，正在刷新到最新…`, 'good');
-        setTimeout(() => { location.replace(location.pathname + '?u=' + Date.now()); }, 1200);
+  /** 点「立即更新」：能原生安装就走 App，不能就走浏览器下载 */
+  function tryUpdateApk(apk) {
+    const url = apk && apk.url && apk.url.startsWith('/') ? location.origin + apk.url : (apk && apk.url) || '/download/hide-and-seek.apk';
+    try {
+      if (window.HS && window.HS.updateApk) {
+        window.HS.updateApk(url);
+        toast('开始下载安装包，下载完会自动弹出安装界面', 'good');
         return;
       }
-      if (apkNew && window.HS && window.HS.updateApk) {
+    } catch (e) {
+      toast('自动安装失败：' + (e.message || '未知'), 'bad');
+    }
+    toast('已打开下载链接：下载后手动点安装', 'warn');
+    try {
+      if (window.HS && window.HS.openUrl) window.HS.openUrl(url);
+      else window.open(url, '_blank');
+    } catch (e) {}
+  }
+
+  async function checkUpdate(silent) {
+    try {
+      const r = await fetch('./api/version?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error('服务器返回 ' + r.status);
+      const j = await r.json();
+      const serverWeb = j.web || '';
+      const apk = j.apk || null;
+
+      let myCode = 0;
+      let info = null;
+      try {
+        if (window.HS && window.HS.appVersionCode) myCode = window.HS.appVersionCode();
+        if (window.HS && window.HS.ttsInfo) info = window.HS.ttsInfo();
+      } catch (e) {}
+
+      const webNew = !!serverWeb && serverWeb !== APP_WEB_VERSION;
+      const apkNew = !!apk && apk.versionCode > 0 && (myCode === 0 || apk.versionCode > myCode);
+
+      if (!silent) {
+        toast(`本机网页 ${APP_WEB_VERSION} · 服务器 ${serverWeb || '未知'}` + (myCode ? ` · 安装包 v${myCode}` : ''), 'good');
+      }
+
+      if (webNew) {
+        toast(`服务器已是 ${serverWeb}，正在清缓存刷新到最新…`, 'good');
+        await hardRefresh();
+        return;
+      }
+
+      if (apkNew && apk) {
         Feedback.bigAlert({
           icon: '⬆️',
           title: '发现新的安卓版本',
-          body: `${apk.versionName || ''} ${apk.sizeText || ''}，下载后会自动弹出安装`,
+          body: `${apk.versionName || ''}（本机 v${myCode || '?'} → 新版 v${apk.versionCode}，${apk.sizeText || ''}）`,
           sticky: true,
           actions: [
-            { label: '立即更新', kind: 'btn-primary', onClick: () => { window.HS.updateApk(apk.url); toast('开始下载安装包…', 'good'); } },
+            { label: '立即更新', kind: 'btn-primary', onClick: () => tryUpdateApk(apk) },
             { label: '稍后再说', kind: 'btn-ghost', onClick: () => {} },
           ],
         });
         return;
       }
-      if (!silent) toast(`已是最新版本（${APP_WEB_VERSION}）`, 'good');
+
+      if (!silent) {
+        const suffix = info ? `（语音引擎 ${info.indexOf('"ready":true') >= 0 ? '正常' : '不可用'}）` : '';
+        toast(`已是最新版本：网页 ${APP_WEB_VERSION}${myCode ? ' · 安装包 v' + myCode : ''}${suffix}`, 'good');
+      }
     } catch (e) {
-      if (!silent) toast('检查更新失败：网络不通', 'bad');
+      if (!silent) toast('检查更新失败：' + (e.message || '网络不通'), 'bad');
     }
   }
 

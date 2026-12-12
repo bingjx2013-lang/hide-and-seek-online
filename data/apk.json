@@ -1,6 +1,8 @@
 {
-  "versionCode": 2,
-  "versionName": "1.1",
+  "versionCode": 3,
+  "versionName": "1.2",
   "url": "/download/hide-and-seek.apk",
-  "sizeText": "约 61KB"
+  "sizeText": "约 61KB",
+  "sha256": "75f59ab735b0160c50a72d26b4b7496005d874fc23c60fad15e1aeffb556d6e2",
+  "sizeBytes": 62273
 }
