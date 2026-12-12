@@ -19,7 +19,7 @@ const { GameManager, haversine } = require('./game');
 const WEB_DIR = fs.existsSync(path.join(__dirname, 'web'))
   ? path.join(__dirname, 'web')
   : path.join(__dirname, '..', 'web');
-const WEB_VERSION = 'v10-world-hub';
+const WEB_VERSION = 'v10-audit';
 const PORT = Number(process.env.PORT || 8080);
 // 兜底：某些云平台构建时漏掉 web/ 目录，此时从 CDN 直接拉取静态文件
 const REMOTE_SOURCES = [
@@ -414,6 +414,14 @@ wss.on('connection', (ws, req) => {
 
       case 'pos': {
         if (!room) return;
+        // 位置每秒最多收 30 条：正常客户端 1-2 秒一条，刷子只会把整房广播打爆
+        const nowMs = Date.now();
+        if (!conn.posWin || nowMs - conn.posWin > 1000) { conn.posWin = nowMs; conn.posCount = 0; }
+        conn.posCount++;
+        if (conn.posCount > 30) {
+          conn.posDrop = (conn.posDrop || 0) + 1;
+          return;
+        }
         game.updatePosition(room, id, msg);
         broadcastRoom(room);
         break;
@@ -548,9 +556,18 @@ setInterval(() => {
       conns.delete(id);
       continue;
     }
+    // 手机断网后 TCP 可能半开很久，只发 ping 不收不到 pong 就永远留着这条连接
+    if (!c.alive) {
+      try { c.ws.terminate(); } catch (e) {}
+      conns.delete(id);
+      continue;
+    }
+    c.alive = false;
     try {
       c.ws.ping();
-    } catch {}
+    } catch (e) {
+      conns.delete(id);
+    }
   }
   for (const [code, room] of game.rooms) {
     for (const p of [...room.players.values()]) {
@@ -559,7 +576,9 @@ setInterval(() => {
       }
     }
     const hasConn = roomConns.get(code) && roomConns.get(code).size > 0;
-    if (!hasConn && Date.now() - room.createdAt > 3 * 60 * 1000) {
+    // 世界街区里的今日榜单只存在内存里，太快删掉会让人"刚走开一分钟分就没了"
+    const idleLimit = room.mode === 'world' ? 20 * 60 * 1000 : 3 * 60 * 1000;
+    if (!hasConn && Date.now() - room.createdAt > idleLimit) {
       if (room.timer) clearTimeout(room.timer);
       game.rooms.delete(code);
       roomConns.delete(code);

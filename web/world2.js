@@ -168,6 +168,12 @@
   function renderPanel(st) {
     const body = document.getElementById('w2-body');
     if (!body || !st.world) return;
+    // 状态每几秒推一次，直接重建 DOM 会把正在输入的文字和光标冲掉，先存一份
+    const oldInput = body.querySelector('#w2-input');
+    const draft = oldInput ? oldInput.value : '';
+    let caret = null;
+    try { caret = oldInput && oldInput.selectionStart != null ? oldInput.selectionStart : null; } catch (e) {}
+    const focused = !!(oldInput && document.activeElement === oldInput);
     const w = st.world;
     const me = self();
     const myPos = me && me.lat != null ? { lat: me.lat, lng: me.lng } : null;
@@ -295,6 +301,13 @@
     });
     const send = body.querySelector('#w2-send');
     const input = body.querySelector('#w2-input');
+    if (input) {
+      if (draft) input.value = draft;
+      if (focused) {
+        input.focus();
+        try { if (caret != null) input.setSelectionRange(caret, caret); } catch (e) {}
+      }
+    }
     if (send && input) {
       const doSend = () => {
         const t = input.value.trim();

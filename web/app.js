@@ -179,7 +179,7 @@
 
   /* ---- 版本更新 ---- */
 
-  const APP_WEB_VERSION = 'v10-world-hub';
+  const APP_WEB_VERSION = 'v10-audit';
 
   /** 清掉 Service Worker 与缓存后强制刷新（否则浏览器会用旧 JS，看着像"更新没生效"） */
   async function hardRefresh() {
@@ -378,6 +378,8 @@
 
   Net.on('joined', (m) => {
     S.inRoom = true;
+    // 世界大厅走的是 {t:'world'}，不会经过 Net.joinRoom，这里补上房间码，断线重连才能自动回街区
+    try { Net.roomCode = m.code; } catch (e) {}
     const isWorld = /^W\d/.test(String(m.code || '')) || m.code === 'WORLD';
     $('#lobby-code').textContent = isWorld ? '世界大厅' : m.code;
     $('#hud-code').textContent = isWorld ? '世界' : m.code;

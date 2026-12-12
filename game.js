@@ -282,6 +282,8 @@ class GameManager {
     r.phase = 'seeking';
     r.phaseEndsAt = 0;
     r.config.maxPlayers = DEFAULT_CONFIG.worldSectorCap;
+    // 户外 20 米精度门槛太苛刻，世界大厅默认放宽到 35 米（私人房仍按房主设置）
+    r.config.minAccuracy = 35;
     r.chat = [];        // 世界大厅公共聊天（最近 40 条）
     r.supplies = [];    // 空投补给点
     r.event = null;     // 本轮天象
@@ -325,7 +327,11 @@ class GameManager {
     for (const p of room.players.values()) {
       p.dailyScore = 0;
       p.catches = 0;
+      p.scoreDay = key;
+      p.bountyDay = key;
       p.bounty = 100 + (this.hashStr(`${key}|${p.id}`) % 120);
+      p.quests = null;          // 每日任务跨天重算
+      p.chatAt = 0;
     }
   }
 
@@ -337,9 +343,19 @@ class GameManager {
     p.caught = false;
     p.caughtAt = 0;
     p.respawnAt = 0;
-    p.dailyScore = 0;
-    p.catches = 0;
-    p.bounty = 100 + (this.hashStr(`${room.daily.key}|${p.id}`) % 120);
+    // 只有"跨天"才清零；同一天退出再进来，今日分和悬赏必须保留
+    if (p.scoreDay !== room.daily.key) {
+      p.scoreDay = room.daily.key;
+      p.dailyScore = 0;
+      p.catches = 0;
+    }
+    if (p.bountyDay !== room.daily.key || !p.bounty) {
+      p.bountyDay = room.daily.key;
+      p.bounty = 100 + (this.hashStr(`${room.daily.key}|${p.id}`) % 120);
+    }
+    if (room.daily.board) {
+      room.daily.board.set(p.id, { id: p.id, name: p.name, score: p.dailyScore || 0 });
+    }
     p.graceUntil = now + (room.config.worldGraceSec || 10) * 1000;
     p.roundStartedAt = room.daily.roundStartedAt;
     p.score = 0;

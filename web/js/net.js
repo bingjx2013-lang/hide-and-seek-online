@@ -46,6 +46,7 @@ const Net = (() => {
   function connect() {
     manualClose = false;
     if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
     let url;
     try { url = wsUrl(); } catch { return; }
     emit('status', { state: 'connecting', url });
@@ -84,11 +85,17 @@ const Net = (() => {
   }
 
   let kickTimer = null;
+  let retryTimer = null;
   function scheduleRetry() {
     retry = Math.min(retry + 1, 6);
     const delay = Math.min(1000 * Math.pow(1.6, retry), 8000);
     emit('status', { state: 'retrying', delay, retry });
-    setTimeout(() => { if (!manualClose) connect(); }, delay);
+    // 只保留一个重连定时器，避免 close/online/visibilitychange 叠加出多条连接
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (!manualClose) connect();
+    }, delay);
   }
 
   /** 网络恢复 / 回到前台时不必等退避，立刻重连 */
