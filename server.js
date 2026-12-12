@@ -19,7 +19,7 @@ const { GameManager, haversine } = require('./game');
 const WEB_DIR = fs.existsSync(path.join(__dirname, 'web'))
   ? path.join(__dirname, 'web')
   : path.join(__dirname, '..', 'web');
-const WEB_VERSION = 'v9-world-eternal';
+const WEB_VERSION = 'v10-world-hub';
 const PORT = Number(process.env.PORT || 8080);
 // 兜底：某些云平台构建时漏掉 web/ 目录，此时从 CDN 直接拉取静态文件
 const REMOTE_SOURCES = [
@@ -302,11 +302,28 @@ function joinRoom(ws, conn, msg) {
     // 允许加入，房主可重置
   }
   const id = conn.id;
+
+  // 换房间/换街区时先把自己从旧房间清掉，避免留下"幽灵玩家"把人数和榜单虚高
+  if (conn.roomCode && conn.roomCode !== code) {
+    const oldRoom = game.getRoom(conn.roomCode);
+    if (oldRoom && oldRoom.players.has(id)) {
+      if (oldRoom.mode === 'world') oldRoom.players.delete(id);
+      else game.removePlayer(oldRoom, id);
+      broadcastRoom(oldRoom);
+    }
+    const oldSet = roomConns.get(conn.roomCode);
+    if (oldSet) oldSet.delete(id);
+  }
+
   let player = room.players.get(id);
 
   if (!player) {
     const cap = (room.config && room.config.maxPlayers) || 12;
-    if (room.players.size >= cap) return err(ws, `房间已满（上限 ${cap} 人，房主可在设置里调）`);
+    // 世界大厅按"在线人数"算，离线残留不该占位
+    const used = room.mode === 'world'
+      ? [...room.players.values()].filter((p) => p.online).length
+      : room.players.size;
+    if (used >= cap) return err(ws, `房间已满（上限 ${cap} 人，房主可在设置里调）`);
     player = room.addPlayer(id, msg.name);
     if (room.mode === 'world') game.worldEnter(room, player);
   } else {
@@ -366,6 +383,13 @@ wss.on('connection', (ws, req) => {
         break;
 
       case 'world': {
+        // 带街区码：直接进朋友所在的街区；不带就按当前坐标自动分
+        const wantCode = String(msg.code || '').trim();
+        if (/^W-?\d+_-?\d+_\d+$/.test(wantCode)) {
+          const r = game.rooms.get(wantCode) || game.newWorldRoom(wantCode);
+          joinRoom(ws, conn, { code: r.code, name: msg.name });
+          break;
+        }
         const wlat = Number(msg.lat);
         const wlng = Number(msg.lng);
         const wroom = game.worldRoomFor(Number.isFinite(wlat) ? wlat : 0, Number.isFinite(wlng) ? wlng : 0);

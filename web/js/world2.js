@@ -224,6 +224,10 @@
          ${w.streak.cloakIn > 0 ? `<span class="w2-tag">👻 ${Math.ceil(w.streak.cloakIn / 1000)}s</span>` : ''}`
       : '';
 
+    const nbRows = (w.neighbors || [])
+      .map((n) => `<button class="w2-btn ghost" data-join="${esc(n.code)}" style="margin:2px 4px 2px 0">${esc(n.dir)} ${n.online} 人</button>`)
+      .join('');
+
     body.innerHTML = `
       <div class="w2-card">
         <h4>我 · 第 ${w.sectorName || 1} 街区</h4>
@@ -238,6 +242,15 @@
           <span class="w2-tag">本街区上限 ${w.sectorCap}</span>
           <span class="w2-tag">附近 2 公里 ${st.nearby || 0} 人</span>
         </div>
+      </div>
+      <div class="w2-card"><h4>街区码 / 找朋友</h4>
+        <div class="w2-me"><span class="w2-tag" style="font-family:monospace">${esc(st.code)}</span>
+          <span class="sub" style="font-size:11.5px;color:#8ea6d8">把这个码发给朋友，他在下面输入就能进同一个街区</span></div>
+        <div class="w2-chat">
+          <input id="w2-code" placeholder="粘贴朋友的街区码（W 开头）" autocomplete="off">
+          <button class="w2-btn" id="w2-join">进入</button>
+        </div>
+        <div style="margin-top:8px">${nbRows || '<span class="w2-empty">旁边几个街区暂时没人</span>'}</div>
       </div>
       ${ev}
       ${wanted}
@@ -254,6 +267,24 @@
       <div class="w2-card"><h4>世界战报</h4>
         <div class="w2-feed">${(w.feed || []).slice().reverse().map((f) => `${mmss(Date.now() - f.at)}前 · ${esc(f.text)}`).join('<br>') || '<div class="w2-empty">还没有战报</div>'}</div>
       </div>`;
+
+    const goSector = (code) => {
+      const name = (localStorage.getItem('hs_name') || '玩家').slice(0, 12);
+      Net.send({ t: 'world', name, code });
+      toast('正在进入街区 ' + code);
+    };
+    body.querySelectorAll('[data-join]').forEach((b) => {
+      b.addEventListener('click', () => goSector(b.dataset.join));
+    });
+    const jb = body.querySelector('#w2-join');
+    const jc = body.querySelector('#w2-code');
+    if (jb && jc) {
+      jb.addEventListener('click', () => {
+        const code = jc.value.trim().toUpperCase();
+        if (!/^W-?\d+_-?\d+_\d+$/.test(code)) return toast('街区码格式不对，应该是 W 开头、带下划线的码', 'bad');
+        goSector(code);
+      });
+    }
 
     body.querySelectorAll('[data-pick]').forEach((b) => {
       b.addEventListener('click', () => {
@@ -396,6 +427,7 @@
   window.WorldPanel = {
     open: () => openPanel(true),
     close: () => openPanel(false),
+    isOpen: () => !!S.open,
     get state() { return S.st ? S.st.world : null; },
   };
 })();

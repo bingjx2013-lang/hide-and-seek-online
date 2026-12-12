@@ -384,8 +384,13 @@ class GameManager {
       const isGhost = ghostIds.has(p.id);
       if (isGhost) p.role = 'it';
       else if (p.role === 'it') p.role = 'hider';
-      p.graceUntil = now + 8 * 1000;
-      if (p.caught) { p.caught = false; p.caughtAt = 0; p.respawnAt = 0; }
+      // 被抓的人继续走 45 秒回场倒计时，不因为换轮就瞬间复活
+      if (!p.caught) p.graceUntil = now + 8 * 1000;
+      if (isGhost && p.caught) {
+        p.caught = false;
+        p.caughtAt = 0;
+        p.respawnAt = 0;
+      }
     }
     const names = [...ghostIds].map((id) => (room.players.get(id) || {}).name).filter(Boolean).join('、');
     room.touchEvent('worldround', `第 ${round} 轮开始，本轮鬼：${names}`);
@@ -540,9 +545,58 @@ class GameManager {
     this.broadcast(room);
   }
 
-  /** 每秒扩展心跳：空投、任务进度、逃生奖励、天象到期 */
+  /** 世界大厅的公共任务点：没人时就补，每 10 分钟刷新一批（猫打卡 +50） */
+  worldEnsureTasks(room, now) {
+    const due = !(room.taskPoints || []).length || now >= (room.daily.taskRefreshAt || 0);
+    if (!due) return;
+    const online = [...room.players.values()].filter((p) => p.online && p.lat != null);
+    if (!online.length) return;
+    const cx = online.reduce((a, p) => a + p.lat, 0) / online.length;
+    const cy = online.reduce((a, p) => a + p.lng, 0) / online.length;
+    room.seed = { lat: +cx.toFixed(6), lng: +cy.toFixed(6) };
+    const n = 4;
+    room.taskPoints = [];
+    for (let i = 0; i < n; i++) {
+      const bearing = Math.random() * Math.PI * 2;
+      const dist = 150 + Math.random() * 400;
+      const pt = offsetPoint(room.seed, dist, bearing);
+      room.taskPoints.push({ id: `T${i + 1}`, lat: pt.lat, lng: pt.lng, doneBy: [] });
+    }
+    room.daily.taskRefreshAt = now + 10 * 60 * 1000;
+    room.touchEvent('tasknew', '世界大厅的任务点刷新了（走到 40 米内打卡，+50 分）');
+    this.broadcast(room);
+    this.refineTasks(room);
+  }
+
+  /** 相邻 8 个街区的人数（方便找朋友） */
+  worldNeighbors(room) {
+    const m = /^W(-?\d+)_(-?\d+)_/.exec(String(room.code || ''));
+    if (!m) return [];
+    const gx = Number(m[1]);
+    const gy = Number(m[2]);
+    const out = [];
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        if (!dx && !dy) continue;
+        let n = 0;
+        for (let i = 1; i <= 20; i++) {
+          const r = this.rooms.get(`W${gx + dx}_${gy + dy}_${i}`);
+          if (!r || r.mode !== 'world') continue;
+          n += [...r.players.values()].filter((p) => p.online).length;
+        }
+        if (n > 0) {
+          const dir = `${dx > 0 ? '北' : dx < 0 ? '南' : ''}${dy > 0 ? '东' : dy < 0 ? '西' : ''}` || '旁';
+          out.push({ code: `W${gx + dx}_${gy + dy}_1`, dir, online: n });
+        }
+      }
+    }
+    return out.slice(0, 8);
+  }
+
+  /** 每秒扩展心跳：空投、任务点、任务进度、逃生奖励、天象到期 */
   worldExtraTick(room, now) {
     this.worldSupplyTick(room, now);
+    this.worldEnsureTasks(room, now);
     if (room.event && now >= room.event.endsAt) {
       room.touchEvent('worldevent', `${room.event.name} 结束了`);
       room.event = null;
@@ -653,6 +707,7 @@ class GameManager {
           }
         : null,
       onlineAll: this.worldOnlineAll(),
+      neighbors: this.worldNeighbors(room),
       sectorCap: room.config.worldSectorCap,
       sectorName: String(room.code || '').split('_').slice(-1)[0] || '',
     };

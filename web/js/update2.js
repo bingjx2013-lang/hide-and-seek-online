@@ -101,7 +101,23 @@
         showApk(apk, myCode);
         return;
       }
-      if (verbose) toast(`已是最新版本（网页 ${local || serverWeb}${myCode ? ' · 安装包 v' + myCode : ''}）`, 'good');
+      if (verbose) {
+        const body = `本机网页 ${local || '未知'} · 服务器网页 ${serverWeb || '未知'}${myCode ? ` · 本机安装包 v${myCode}` : ''}\n如果界面还是旧的、或者某个按钮没反应，点下面的「强制同步」——它会清掉缓存并重新打开页面。`;
+        if (window.Feedback && Feedback.bigAlert) {
+          Feedback.bigAlert({
+            icon: '✅',
+            title: '已经是最新版本',
+            body,
+            sticky: true,
+            actions: [
+              { label: '强制同步到最新', kind: 'btn-primary', onClick: () => { toast('正在清缓存…'); hardRefresh(); } },
+              { label: '知道了', kind: 'btn-ghost', onClick: () => {} },
+            ],
+          });
+        } else {
+          toast(`已是最新（网页 ${local || serverWeb}）`, 'good');
+        }
+      }
     } catch (e) {
       if (verbose) toast('检查更新失败：' + (e.message || '网络不通'), 'bad');
     }

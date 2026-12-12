@@ -179,7 +179,7 @@
 
   /* ---- 版本更新 ---- */
 
-  const APP_WEB_VERSION = 'v9-world-eternal';
+  const APP_WEB_VERSION = 'v10-world-hub';
 
   /** 清掉 Service Worker 与缓存后强制刷新（否则浏览器会用旧 JS，看着像"更新没生效"） */
   async function hardRefresh() {
@@ -877,8 +877,17 @@
     }
 
     if (my && my.caught && st.phase !== 'ended') {
-      title.textContent = '你已被抓住';
-      items.push({ html: '<div class="sheet-empty">等这局结束吧，可以帮同伴盯着倒计时。</div>', raw: true });
+      if (st.world) {
+        const sec = Math.max(0, Math.ceil((st.world.respawnIn || 0) / 1000));
+        title.textContent = `被抓了 · ${sec} 秒后自动回场`;
+        items.push({
+          html: `<div class="sheet-empty">世界大厅不会结束：${sec} 秒后自动回场，回场有 10 秒保护期。这段时间可以看看战报、榜单和空投位置。</div>`,
+          raw: true,
+        });
+      } else {
+        title.textContent = '你已被抓住';
+        items.push({ html: '<div class="sheet-empty">等这局结束吧，可以帮同伴盯着倒计时。</div>', raw: true });
+      }
     } else if (st.phase === 'hiding') {
       if (my && my.role === 'it') {
         title.textContent = '躲藏阶段 · 闭眼等待，先别动';
@@ -1013,13 +1022,20 @@
   setInterval(() => {
     if (!S.state || (S.state.phase !== 'hiding' && S.state.phase !== 'seeking')) return;
     const now = Date.now() + S.offset;
-    const left = Math.max(0, S.state.phaseEndsAt - now);
+    const w = S.state.world;
+    // 世界大厅没有"本局结束时间"，顶部显示的是本轮换鬼倒计时
+    const endsAt = w ? (w.roundEndsAt || 0) : S.state.phaseEndsAt;
+    const left = Math.max(0, endsAt - now);
     $('#hud-timer').textContent = fmt(left);
-    $('#hud-phase').textContent =
-      S.state.phase === 'hiding' ? (me()?.role === 'it' ? '闭眼等待' : '躲藏中') : '搜寻中';
+    const my = me();
+    $('#hud-phase').textContent = w
+      ? `第 ${w.round || 1} 轮 · 换鬼`
+      : S.state.phase === 'hiding'
+        ? (my && my.role === 'it' ? '闭眼等待' : '躲藏中')
+        : '搜寻中';
     // 最后 10 秒变红
     $('#hud-timer').style.color = left < 10000 ? '#ff5c7a' : '#eaf2ff';
-    announceCountdown(S.state.phase, left);
+    if (!w) announceCountdown(S.state.phase, left);
   }, 200);
 
   /* ------------------------------------------------------------ 交互绑定 */
@@ -1166,6 +1182,43 @@
   });
 
   $('#btn-menu').addEventListener('click', () => openOverlay('menu'));
+
+  /** 统一的"返回上一级"：由顶部 ← 按钮和安卓返回键共用 */
+  window.HSAppBack = function () {
+    try {
+      if (window.WorldPanel && WorldPanel.isOpen && WorldPanel.isOpen()) {
+        WorldPanel.close();
+        return 'true';
+      }
+      const ov = $('#overlay');
+      if (ov && !ov.classList.contains('hidden')) { closeOverlay(); return 'true'; }
+      const tm = document.getElementById('task-mask');
+      if (tm) { tm.remove(); return 'true'; }
+      const conf = document.getElementById('catch-confirm');
+      if (conf) { conf.remove(); return 'true'; }
+      if (S.inRoom) {
+        const isWorld = /^W\d/.test(String(S.state && S.state.code || '')) || (S.state && S.state.code === 'WORLD');
+        const msg = isWorld ? '离开世界大厅回到首页？（今日积分会保留）' : '离开这个房间回到首页？';
+        if (window.confirm(msg)) {
+          Net.leaveRoom();
+          S.inRoom = false;
+          S.state = null;
+          showScreen('home');
+          toast(isWorld ? '已离开世界大厅' : '已离开房间');
+        }
+        return 'true';
+      }
+      return 'false';
+    } catch (e) {
+      return 'false';
+    }
+  };
+
+  const backBtn = $('#btn-back');
+  if (backBtn) backBtn.addEventListener('click', () => { window.HSAppBack(); });
+
+  // 浏览器/其它壳的返回事件
+  window.addEventListener('hs-back', () => { window.HSAppBack(); });
 
   $('#btn-gasp').addEventListener('click', () => {
     Feedback.unlock();
